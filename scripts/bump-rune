@@ -47,15 +47,6 @@ patch_keys() {
 
 old=$(sed -n -E 's|^rune = \{ git = "'"$url"'", rev = "([0-9a-f]{40})" \}$|\1|p' "$manifest")
 [ -n "$old" ] || fail "Cargo.toml has no rune dependency pinned to a rev of $url"
-[ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
-# The patch table must be the manifest's last, so everything after its header
-# can be rewritten. Cargo reads [patch] only as a top-level table.
-header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
-[ -n "$header" ] || fail "Cargo.toml has no [patch.crates-io] table"
-[[ $header =~ ^[0-9]+$ ]] || fail "Cargo.toml has more than one [patch.crates-io] table"
-if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
-	fail "Cargo.toml has a table after [patch.crates-io]"
-fi
 
 if [ $# -gt 0 ]; then
 	new=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
@@ -68,6 +59,17 @@ if [ "$new" = "$old" ]; then
 	printf 'rune already at %s\n' "$new"
 	output changed false
 	exit 0
+fi
+
+# Checked before anything is fetched, and only once there is a bump to make.
+[ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
+# The patch table must be the manifest's last, so everything after its header
+# can be rewritten. Cargo reads [patch] only as a top-level table.
+header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
+[ -n "$header" ] || fail "Cargo.toml has no [patch.crates-io] table"
+[[ $header =~ ^[0-9]+$ ]] || fail "Cargo.toml has more than one [patch.crates-io] table"
+if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
+	fail "Cargo.toml has a table after [patch.crates-io]"
 fi
 
 raw=https://raw.githubusercontent.com/anomalyco/rune/$new
