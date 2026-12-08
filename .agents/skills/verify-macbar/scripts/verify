@@ -189,15 +189,17 @@ screenshot() {
 	fi
 	local x y width height
 	read -r x y width height < <(position) || refuse "macbar has not logged its menu bar position" "mise run verify:macbar -- doctor"
-	local full=$state/desktop.png left=$((x - 24))
+	local full=$state/desktop.png left=$((x - 24)) right=$((x + width + 24)) screen
 	[ "$left" -ge 0 ] || left=0
 	cua-driver call get_desktop_state "{\"screenshot_out_file\":\"$full\",\"max_image_dimension\":0,\"session\":\"verify-macbar\"}" >/dev/null
+	screen=$(sips -g pixelWidth "$full" | awk '/pixelWidth/ { print $2 }')
+	[ "$right" -le "$screen" ] || right=$screen
 	# Down to 8 pixels under the item: the window below the menu bar starts
 	# where the bar ends, and the bar's height is not logged.
 	local tall=$((y + height + 8))
-	sips -c "$tall" $((width + 48)) --cropOffset 0 "$left" "$full" --out "$out" >/dev/null
+	sips -c "$tall" $((right - left)) --cropOffset 0 "$left" "$full" --out "$out" >/dev/null
 	rm -f "$full"
-	reply "\"ok\": true, \"path\": $(str "$out"), \"captured\": \"item\", \"crop\": {\"x\": $left, \"y\": 0, \"width\": $((width + 48)), \"height\": $tall}"
+	reply "\"ok\": true, \"path\": $(str "$out"), \"captured\": \"item\", \"crop\": {\"x\": $left, \"y\": 0, \"width\": $((right - left)), \"height\": $tall}"
 }
 
 open_submenu() {

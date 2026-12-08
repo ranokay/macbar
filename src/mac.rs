@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -76,18 +76,16 @@ impl Mac {
                 Ok(Some(status)) => break status,
                 Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
                 Ok(None) => {
-                    stop_group(child.id());
-                    thread::spawn(move || {
-                        if let Err(err) = child.wait() {
-                            eprintln!("macbar: waiting for a stopped mac command failed: {err}");
-                        }
-                    });
+                    abandon(child);
                     return Err(fail(format!(
                         "no answer after {} s",
                         self.timeout.as_secs()
                     )));
                 }
-                Err(err) => return Err(fail(format!("could not wait for it: {err}"))),
+                Err(err) => {
+                    abandon(child);
+                    return Err(fail(format!("could not wait for it: {err}")));
+                }
             }
         };
         let stdout = stdout.join().unwrap_or_default();
@@ -131,6 +129,15 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>
         }
         bytes
     })
+}
+
+fn abandon(mut child: Child) {
+    stop_group(child.id());
+    thread::spawn(move || {
+        if let Err(err) = child.wait() {
+            eprintln!("macbar: waiting for a stopped mac command failed: {err}");
+        }
+    });
 }
 
 fn stop_group(leader: u32) {
