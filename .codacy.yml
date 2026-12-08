@@ -1,0 +1,4 @@
+# Codacy analyses what people write: Cargo generates the lockfile, and its
+# length is not code to simplify.
+exclude_paths:
+  - "Cargo.lock"

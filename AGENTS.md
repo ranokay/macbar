@@ -1,6 +1,6 @@
-# <repo>
+# macbar
 
-<One sentence: what this is and who it is for.>
+A Rune menu bar app and map that reads one Mac's `mac … --json` output; see `PRODUCT.md`.
 
 Profiles: universal, swift, apple
 
@@ -8,12 +8,14 @@ Profiles: universal, swift, apple
 
 - `mise run check`: every Gate
 - `mise run assets`: every brand export from `assets/brand`; add `--check` to verify
-- `mise run dev`: <what it starts>
-- `mise run build`: <what it produces>
+- `mise run dev`: runs macbar from the checkout (`cargo run`)
+- `mise run build`: builds the release binary in `target/release/macbar`
 
 ## Constraints
 
-- <An architecture rule tooling does not enforce yet. Delete it once a check does.>
+- macbar only reads `mac … --json` and never writes the Mac's state or configuration, unless a dotfiles ADR superseding [ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md) changes that.
+- Rune is pinned to one `dev` revision. The `rune` dependency and every `[patch.crates-io]` line in `Cargo.toml` move together, at the same rev and URL.
+- No Factory Profile covers Rust yet: the cargo steps live in this repository's `hk.pkl`, and the Gate jobs run on a macOS runner because Rune's macOS backend does not build on Linux.
 
 ## Profiles
 
