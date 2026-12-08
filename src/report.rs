@@ -1,0 +1,52 @@
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Status {
+    pub revision: Option<String>,
+    pub commits_behind_head: Option<u64>,
+    pub flake_lock_age_days: Option<u64>,
+    pub dirty_files: u64,
+    pub free_gib: f64,
+    pub nix_store: String,
+    pub agents: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DoctorRow {
+    pub id: String,
+    pub status: Verdict,
+    pub detail: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    Ok,
+    Warn,
+    Fail,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Updates {
+    pub prs: Vec<UpdatePr>,
+    pub commits_behind_main: Option<u64>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct UpdatePr {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub checks: Checks,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Checks {
+    Passing,
+    Pending,
+    Failing,
+}

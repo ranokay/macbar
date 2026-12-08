@@ -1,0 +1,4 @@
+[
+  { "id": "nix-daemon", "status": "ok", "detail": "running" },
+  { "id": "mas", "status": "unknown", "detail": "mas list failed: not signed in to the App Store" }
+]

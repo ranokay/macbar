@@ -1,0 +1,145 @@
+use std::io::Read;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::de::DeserializeOwned;
+
+use crate::report::{DoctorRow, Status, Updates};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subcommand {
+    Status,
+    Doctor,
+    Updates,
+}
+
+impl Subcommand {
+    pub fn name(self) -> &'static str {
+        match self {
+            Subcommand::Status => "status",
+            Subcommand::Doctor => "doctor",
+            Subcommand::Updates => "updates",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub subcommand: Subcommand,
+    pub reason: String,
+}
+
+pub type Reading<T> = Result<T, Failure>;
+
+#[derive(Clone, Debug)]
+pub struct Mac {
+    pub program: PathBuf,
+    pub checkout: PathBuf,
+    pub timeout: Duration,
+}
+
+impl Mac {
+    pub fn status(&self) -> Reading<Status> {
+        self.read(Subcommand::Status)
+    }
+
+    pub fn doctor(&self) -> Reading<Vec<DoctorRow>> {
+        self.read(Subcommand::Doctor)
+    }
+
+    pub fn updates(&self) -> Reading<Updates> {
+        self.read(Subcommand::Updates)
+    }
+
+    fn read<T: DeserializeOwned>(&self, subcommand: Subcommand) -> Reading<T> {
+        let fail = |reason: String| Failure { subcommand, reason };
+        if !self.checkout.is_dir() {
+            return Err(fail(format!("{} is missing", self.checkout.display())));
+        }
+        let mut child = Command::new(&self.program)
+            .args([subcommand.name(), "--json"])
+            .current_dir(&self.checkout)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .map_err(|err| fail(format!("{} did not start: {err}", self.program.display())))?;
+        let stdout = drain(child.stdout.take());
+        let stderr = drain(child.stderr.take());
+        let deadline = Instant::now() + self.timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
+                Ok(None) => {
+                    stop_group(child.id());
+                    thread::spawn(move || {
+                        if let Err(err) = child.wait() {
+                            eprintln!("macbar: waiting for a stopped mac command failed: {err}");
+                        }
+                    });
+                    return Err(fail(format!(
+                        "no answer after {} s",
+                        self.timeout.as_secs()
+                    )));
+                }
+                Err(err) => return Err(fail(format!("could not wait for it: {err}"))),
+            }
+        };
+        let stdout = stdout.join().unwrap_or_default();
+        let stderr = stderr.join().unwrap_or_default();
+        interpret(subcommand, status.code(), &stdout, &stderr)
+    }
+}
+
+/// Exit 0 and 1 carry a document and anything else is an error, as
+/// https://github.com/ranokay/dotfiles/blob/main/docs/json.md defines.
+pub fn interpret<T: DeserializeOwned>(
+    subcommand: Subcommand,
+    code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Reading<T> {
+    let fail = |reason: String| Failure { subcommand, reason };
+    match code {
+        Some(0 | 1) => {
+            serde_json::from_slice(stdout).map_err(|err| fail(format!("unreadable output: {err}")))
+        }
+        Some(code) => {
+            let stderr = String::from_utf8_lossy(stderr);
+            let first = stderr.lines().map(str::trim).find(|line| !line.is_empty());
+            Err(fail(match first {
+                Some(line) => format!("exit {code}: {line}"),
+                None => format!("exit {code}"),
+            }))
+        }
+        None => Err(fail("ended by a signal".to_owned())),
+    }
+}
+
+fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe
+            && let Err(err) = pipe.read_to_end(&mut bytes)
+        {
+            eprintln!("macbar: reading a mac command's output failed: {err}");
+        }
+        bytes
+    })
+}
+
+fn stop_group(leader: u32) {
+    let result = Command::new("/bin/kill")
+        .args(["-TERM", "--", &format!("-{leader}")])
+        .status();
+    match result {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("macbar: stopping process group {leader} failed: {status}"),
+        Err(err) => eprintln!("macbar: stopping process group {leader} failed: {err}"),
+    }
+}

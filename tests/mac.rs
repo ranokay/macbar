@@ -1,0 +1,114 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use macbar::mac::{Failure, Mac, Subcommand, interpret};
+use macbar::report::{Updates, Verdict};
+
+struct FakeMac {
+    dir: PathBuf,
+}
+
+impl FakeMac {
+    fn new(name: &str, script: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("macbar-mac-{name}-{}", std::process::id()));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).expect("clear scratch");
+        }
+        fs::create_dir_all(dir.join("checkout")).expect("checkout");
+        let program = dir.join("mac");
+        fs::write(&program, format!("#!/bin/sh\n{script}\n")).expect("script");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("chmod");
+        FakeMac { dir }
+    }
+
+    fn mac(&self, timeout: Duration) -> Mac {
+        Mac {
+            program: self.dir.join("mac"),
+            checkout: self.dir.join("checkout"),
+            timeout,
+        }
+    }
+}
+
+impl Drop for FakeMac {
+    fn drop(&mut self) {
+        if let Err(err) = fs::remove_dir_all(&self.dir) {
+            eprintln!("could not remove {}: {err}", self.dir.display());
+        }
+    }
+}
+
+#[test]
+fn findings_exit_1_with_a_document() {
+    let fake = FakeMac::new(
+        "findings",
+        r#"[ "$1 $2" = "doctor --json" ] || exit 9
+[ "$(pwd -P)" = "$(cd "$(dirname "$0")/checkout" && pwd -P)" ] || exit 8
+echo '[{"id":"taps","status":"warn","detail":"moved"}]'
+exit 1"#,
+    );
+    let rows = fake.mac(Duration::from_secs(10)).doctor().expect("rows");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].status, Verdict::Warn);
+}
+
+#[test]
+fn an_error_exit_names_the_first_stderr_line() {
+    let fake = FakeMac::new(
+        "error",
+        r#"echo '{"prs":null,"commits_behind_main":null}'
+echo 'gh: not signed in' >&2
+echo '[mac:updates] ERROR task failed' >&2
+exit 2"#,
+    );
+    assert_eq!(
+        fake.mac(Duration::from_secs(10)).updates(),
+        Err(Failure {
+            subcommand: Subcommand::Updates,
+            reason: "exit 2: gh: not signed in".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn a_command_that_hangs_is_stopped_and_reported() {
+    let fake = FakeMac::new("hang", "sleep 30");
+    let started = Instant::now();
+    let failure = fake
+        .mac(Duration::from_secs(1))
+        .status()
+        .expect_err("timeout");
+    assert_eq!(failure.reason, "no answer after 1 s");
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_missing_checkout_runs_nothing() {
+    let fake = FakeMac::new("missing", "exit 0");
+    let mut mac = fake.mac(Duration::from_secs(10));
+    mac.checkout = fake.dir.join("gone");
+    let failure = mac.status().expect_err("missing checkout");
+    assert!(
+        failure.reason.ends_with("gone is missing"),
+        "{}",
+        failure.reason
+    );
+}
+
+#[test]
+fn output_that_is_not_the_documented_shape_is_a_failure() {
+    let reading: Result<Updates, Failure> = interpret(
+        Subcommand::Updates,
+        Some(0),
+        br#"{"prs":[{"number":1}]}"#,
+        b"",
+    );
+    let failure = reading.expect_err("shape");
+    assert!(
+        failure.reason.starts_with("unreadable output:"),
+        "{}",
+        failure.reason
+    );
+}

@@ -1590,9 +1590,12 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "macbar"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rune",
+ "rune-notify",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2861,6 +2864,22 @@ dependencies = [
 name = "rune-motion"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=22c732ed89a68805a00ee3542e1dd9cab2f694c0#22c732ed89a68805a00ee3542e1dd9cab2f694c0"
+
+[[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=22c732ed89a68805a00ee3542e1dd9cab2f694c0#22c732ed89a68805a00ee3542e1dd9cab2f694c0"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "block2 0.6.2",
+ "futures-lite",
+ "objc2 0.6.5",
+ "windows",
+ "windows-core",
+ "windows-registry",
+ "zbus",
+]
 
 [[package]]
 name = "rune-spell"

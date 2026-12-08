@@ -1,0 +1,9 @@
+[
+  { "id": "nix-daemon", "status": "ok", "detail": "running" },
+  {
+    "id": "taps",
+    "status": "warn",
+    "detail": "/opt/homebrew/Library/Taps links to /nix/store/0f1x4ccbq9yrv3jxbpfrcqzv5s0x9n6c-taps instead of the store path the setup script names, so brew may read taps that the configuration does not pin"
+  },
+  { "id": "spotlight", "status": "ok", "detail": "/nix and ~/Developer are excluded" }
+]

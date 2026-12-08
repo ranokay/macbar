@@ -1,0 +1,21 @@
+{
+  "prs": [
+    {
+      "number": 89,
+      "title": "Update llm-agents and the pinned mise, hk and Periphery Pro releases",
+      "url": "https://github.com/ranokay/dotfiles/pull/89",
+      "branch": "ci/update-llm-agents",
+      "checks": "passing",
+      "mergeable": true
+    },
+    {
+      "number": 90,
+      "title": "Update flake inputs",
+      "url": "https://github.com/ranokay/dotfiles/pull/90",
+      "branch": "ci/update-flake-inputs",
+      "checks": "pending",
+      "mergeable": null
+    }
+  ],
+  "commits_behind_main": 4
+}
