@@ -65,22 +65,35 @@ jobs:
             echo "zip=$zip"
             echo "sha256=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)"
           } >> "$GITHUB_OUTPUT"
-      - name: Publish the release
+      # A draft first: the release goes public only once GitHub's digest of
+      # the zip, which dotfiles pins, matches the one built here.
+      - name: Upload a draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           ZIP: ${{ steps.asset.outputs.zip }}
-        run: gh release create "$TAG" --verify-tag --generate-notes "$ZIP"
+        run: gh release create "$TAG" --draft --verify-tag --generate-notes "$ZIP"
       - name: Check the asset's digest
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           SHA256: ${{ steps.asset.outputs.sha256 }}
         run: |
-          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
-            --jq '.assets[] | select(.name == "Macbar.app.zip") | .digest')
+          digest=""
+          for attempt in 1 2 3 4 5; do
+            digest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" |
+              jq -r --arg tag "$TAG" \
+                'first(.[] | select(.tag_name == $tag and .draft) | .assets[] | select(.name == "Macbar.app.zip")) | .digest // empty')
+            [ -z "$digest" ] || break
+            sleep $((attempt * 5))
+          done
           if [ "$digest" != "sha256:$SHA256" ]; then
-            echo "GitHub's digest for Macbar.app.zip is '$digest', not sha256:$SHA256." >&2
+            echo "GitHub's digest for Macbar.app.zip is '${digest:-missing}', not sha256:$SHA256; the release stays a draft." >&2
             exit 1
           fi
           echo "Macbar.app.zip $digest"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false
