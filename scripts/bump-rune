@@ -61,7 +61,7 @@ if [ "$new" = "$old" ]; then
 	exit 0
 fi
 
-# Checked before anything is fetched, and only once there is a bump to make.
+# Checked once there is a bump to make, before Rune's manifests are downloaded.
 [ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
 # The patch table must be the manifest's last, so everything after its header
 # can be rewritten. Cargo reads [patch] only as a top-level table.
