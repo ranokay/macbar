@@ -47,6 +47,15 @@ patch_keys() {
 
 old=$(sed -n -E 's|^rune = \{ git = "'"$url"'", rev = "([0-9a-f]{40})" \}$|\1|p' "$manifest")
 [ -n "$old" ] || fail "Cargo.toml has no rune dependency pinned to a rev of $url"
+[ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
+# The patch table must be the manifest's last, so everything after its header
+# can be rewritten. Cargo reads [patch] only as a top-level table.
+header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
+[ -n "$header" ] || fail "Cargo.toml has no [patch.crates-io] table"
+[[ $header =~ ^[0-9]+$ ]] || fail "Cargo.toml has more than one [patch.crates-io] table"
+if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
+	fail "Cargo.toml has a table after [patch.crates-io]"
+fi
 
 if [ $# -gt 0 ]; then
 	new=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
@@ -72,18 +81,11 @@ patch_keys "$work/Cargo.toml" "Rune's Cargo.toml at $new" >"$work/keys"
 [ -s "$work/keys" ] || fail "Rune's Cargo.toml at $new has no [patch.crates-io] entries"
 # The rebuild keeps only Rune's list, so a patch of macbar's own would vanish.
 patch_keys "$manifest" Cargo.toml >"$work/ours"
-extra=$(grep -v -x -F -f "$work/keys" "$work/ours" || true)
+# grep exits 1 when every key is Rune's, and 2 only when it fails.
+compared=0
+extra=$(grep -v -x -F -f "$work/keys" "$work/ours") || compared=$?
+[ "$compared" -le 1 ] || fail "cannot compare Cargo.toml's patches with Rune's"
 [ -z "$extra" ] || fail "Cargo.toml patches $(printf '%s' "$extra" | paste -sd ' ' -), which Rune at $new does not; move it by hand"
-[ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
-
-# The patch table must be the manifest's last, so everything after its header
-# can be rewritten.
-header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
-[ -n "$header" ] || fail "Cargo.toml has no [patch.crates-io] table"
-[[ $header =~ ^[0-9]+$ ]] || fail "Cargo.toml has more than one [patch.crates-io] table"
-if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
-	fail "Cargo.toml has a table after [patch.crates-io]"
-fi
 
 {
 	head -n "$header" "$manifest" | sed -E \
