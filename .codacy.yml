@@ -1,6 +1,4 @@
-# Codacy analyses what people write, once.
+# Codacy analyses what people write: Cargo generates the lockfile, and its
+# length is not code to simplify.
 exclude_paths:
-  # Cargo generates the lockfile; its length is not code to simplify.
   - "Cargo.lock"
-  # A link to AGENTS.md: read through it, every instruction looks duplicated.
-  - "CLAUDE.md"
