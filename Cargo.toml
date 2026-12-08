@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.99"
 description = "A menu bar status item and map for one Mac's nix-darwin configuration"
 repository = "https://github.com/ranokay/macbar"
+license = "MIT"
 publish = false
 
 [dependencies]
