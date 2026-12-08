@@ -55,6 +55,19 @@ jobs:
         with:
           version: 2026.11.10
           cache: false
+      - name: Refuse a tag that is already released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2> "$RUNNER_TEMP/released.err"; then
+            echo "$TAG already has a published release." >&2
+            exit 1
+          fi
+          if ! grep -q "HTTP 404" "$RUNNER_TEMP/released.err"; then
+            cat "$RUNNER_TEMP/released.err" >&2
+            exit 1
+          fi
       - name: Build Macbar.app.zip
         id: asset
         env:
@@ -65,35 +78,54 @@ jobs:
             echo "zip=$zip"
             echo "sha256=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)"
           } >> "$GITHUB_OUTPUT"
-      # A draft first: the release goes public only once GitHub's digest of
-      # the zip, which dotfiles pins, matches the one built here.
-      - name: Upload a draft release
+      # A draft first, addressed by its id: the release goes public only once
+      # GitHub's digest of the zip, which dotfiles pins, matches the one built
+      # here, and a failed or cancelled run deletes the draft it made.
+      - name: Create a draft release
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$TAG" -f name="$TAG" -F draft=true -F generate_release_notes=true \
+            --jq '"id=\(.id)", "upload=\(.upload_url | split("{")[0])"' >> "$GITHUB_OUTPUT"
+      - name: Upload Macbar.app.zip
+        id: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD: ${{ steps.draft.outputs.upload }}
           ZIP: ${{ steps.asset.outputs.zip }}
-        run: gh release create "$TAG" --draft --verify-tag --generate-notes "$ZIP"
+        run: |
+          gh api -X POST "$UPLOAD?name=Macbar.app.zip" -H "Content-Type: application/zip" --input "$ZIP" \
+            --jq '"id=\(.id)", "digest=\(.digest // "")"' >> "$GITHUB_OUTPUT"
       - name: Check the asset's digest
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          ASSET: ${{ steps.upload.outputs.id }}
+          DIGEST: ${{ steps.upload.outputs.digest }}
           SHA256: ${{ steps.asset.outputs.sha256 }}
         run: |
-          digest=""
+          digest=$DIGEST
+          # GitHub may fill in the digest after the upload returns.
           for attempt in 1 2 3 4 5; do
-            digest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" |
-              jq -r --arg tag "$TAG" \
-                'first(.[] | select(.tag_name == $tag and .draft) | .assets[] | select(.name == "Macbar.app.zip")) | .digest // empty')
             [ -z "$digest" ] || break
             sleep $((attempt * 5))
+            digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET" --jq '.digest // ""')
           done
           if [ "$digest" != "sha256:$SHA256" ]; then
-            echo "GitHub's digest for Macbar.app.zip is '${digest:-missing}', not sha256:$SHA256; the release stays a draft." >&2
+            echo "GitHub's digest for Macbar.app.zip is '${digest:-missing}', not sha256:$SHA256." >&2
             exit 1
           fi
           echo "Macbar.app.zip $digest"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release edit "$TAG" --draft=false
+          RELEASE: ${{ steps.draft.outputs.id }}
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE" -F draft=false --silent
+      - name: Delete the draft
+        if: (failure() || cancelled()) && steps.draft.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.draft.outputs.id }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$RELEASE"
