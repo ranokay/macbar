@@ -13,7 +13,7 @@ Profiles: universal, swift, apple
 
 ## Constraints
 
-- macbar only reads `mac … --json` and never writes the Mac's state or configuration ([dotfiles ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md)).
+- macbar only reads `mac … --json` and never writes the Mac's state or configuration, unless a dotfiles ADR superseding [ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md) changes that.
 - Rune is pinned to one `dev` revision. The `rune` dependency and every `[patch.crates-io]` line in `Cargo.toml` move together, at the same rev and URL.
 - No Factory Profile covers Rust yet: the cargo steps live in this repository's `hk.pkl`, and the Gate jobs run on a macOS runner because Rune's macOS backend does not build on Linux.
 
