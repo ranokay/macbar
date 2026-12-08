@@ -61,10 +61,14 @@ pub fn resolve_lines(inventory: &mut Inventory, checkout: &Path) {
 }
 
 /// The arguments to VS Code's `code` that open the declaring file, at its line
-/// when one is known: `--goto FILE:LINE`, or just `FILE`.
+/// when one is known: `--goto FILE:LINE`, or just `FILE`. `--goto` reads a
+/// colon as the start of a line number, so a path holding one opens without.
 pub fn code_args(checkout: &Path, origin: &Origin) -> Option<Vec<OsString>> {
     let path = checkout.join(origin.file.as_deref()?).into_os_string();
-    let Some(line) = origin.line else {
+    let line = origin
+        .line
+        .filter(|_| !path.as_encoded_bytes().contains(&b':'));
+    let Some(line) = line else {
         return Some(vec![path]);
     };
     let mut target = path;

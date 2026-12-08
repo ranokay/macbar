@@ -250,6 +250,13 @@ fn code_opens_the_file_at_its_line_when_one_is_known() {
         place::code_args(checkout, &origin(Some("flake.nix"), None)),
         Some(vec![OsString::from("/Users/me/my dotfiles/flake.nix")])
     );
+    assert_eq!(
+        place::code_args(
+            Path::new("/Users/me/work:12"),
+            &origin(Some("flake.nix"), Some(3))
+        ),
+        Some(vec![OsString::from("/Users/me/work:12/flake.nix")])
+    );
     assert_eq!(place::code_args(checkout, &origin(None, None)), None);
 }
 

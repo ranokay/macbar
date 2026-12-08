@@ -496,7 +496,9 @@ fn detail(window: &Window, k: &Kit) -> El {
         pane = pane.child(field("Declared in", &place));
     }
     if item.section != Section::Status {
-        let label = if item.origin.line.is_some() {
+        let at_line = place::code_args(&window.checkout, &item.origin)
+            .is_some_and(|args| args.first().is_some_and(|arg| arg == "--goto"));
+        let label = if at_line {
             "Open in VS Code"
         } else {
             "Open file in VS Code"
