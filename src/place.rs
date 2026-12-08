@@ -1,7 +1,8 @@
 //! Where an item is declared: finding its name in a doctor row's detail or in
-//! the declaring file, and the link that opens that file at the line.
+//! the declaring file, and the `code` arguments that open that file at the line.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
@@ -32,7 +33,8 @@ pub fn locate(text: &str, needle: &str) -> Option<u64> {
 }
 
 /// Fills in the line of every item the inventory names a file but no line for,
-/// by searching that file in the checkout for the item's name.
+/// by searching that file in the checkout for the item's name. A line the
+/// inventory gives is kept: it comes from the evaluated option's position.
 pub fn resolve_lines(inventory: &mut Inventory, checkout: &Path) {
     let mut files: HashMap<String, Option<String>> = HashMap::new();
     let mut resolve = |origin: &mut Origin, needle: &str| {
@@ -58,19 +60,14 @@ pub fn resolve_lines(inventory: &mut Inventory, checkout: &Path) {
     }
 }
 
-/// The link that opens the declaring file at its line in VS Code. `code
-/// --goto` would need VS Code's CLI on PATH, which the dotfiles leave out.
-pub fn editor_link(checkout: &Path, origin: &Origin) -> Option<String> {
-    let file = origin.file.as_deref()?;
-    let path = checkout.join(file);
-    let mut link = String::from("vscode://file");
-    for byte in path.to_string_lossy().bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
-            link.push(char::from(byte));
-        } else {
-            link.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    link.push_str(&format!(":{}", origin.line.unwrap_or(1)));
-    Some(link)
+/// The arguments to VS Code's `code` that open the declaring file, at its line
+/// when one is known: `--goto FILE:LINE`, or just `FILE`.
+pub fn code_args(checkout: &Path, origin: &Origin) -> Option<Vec<OsString>> {
+    let path = checkout.join(origin.file.as_deref()?).into_os_string();
+    let Some(line) = origin.line else {
+        return Some(vec![path]);
+    };
+    let mut target = path;
+    target.push(format!(":{line}"));
+    Some(vec![OsString::from("--goto"), target])
 }

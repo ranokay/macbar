@@ -117,6 +117,7 @@ impl Item {
         words.extend(self.origin.file.as_deref());
         words.extend(self.origin.via.as_deref());
         words.extend(self.facts.iter().map(|(_, fact)| fact.as_str()));
+        words.extend(self.finding.as_ref().map(|finding| finding.detail.as_str()));
         self.search = words.join("\n").to_lowercase();
         self
     }
@@ -453,6 +454,9 @@ fn service_items(inventory: &Inventory) -> Vec<Item> {
         .collect()
 }
 
+/// The order of app and agent sources, as `docs/json.md` in the dotfiles lists
+/// them for `mac inventory`. A source missing here sorts last, under its own
+/// name, so a new one still shows.
 const SOURCES: [&str; 10] = [
     "cask",
     "app-store",

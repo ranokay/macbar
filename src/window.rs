@@ -1,8 +1,11 @@
 //! The Map window ([ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md)):
 //! a sidebar of sections, a grouped list with one search across every section,
 //! and a detail pane, drawn with rune-kit's shell in the system's light or dark
-//! mode. It only reads; the one thing it opens is the declaring file in VS Code.
+//! mode. It only reads; the one thing it opens is the declaring file, with VS
+//! Code's `code` on PATH.
 
+use std::ffi::OsString;
+use std::io;
 use std::path::PathBuf;
 
 use rune::{
@@ -36,16 +39,18 @@ pub struct Window {
     pub selected: Option<String>,
     pub sidebar: PaneState,
     pub inspector: PaneState,
-    /// Every editor link the window asked to open, newest last.
-    pub opened: Vec<String>,
-    /// Opens an editor link outside the window; a no-op in tests and renders.
-    pub open_link: fn(&str),
+    /// The `code` arguments the window last ran.
+    pub last_opened: Option<Vec<OsString>>,
+    /// Why the last `code` could not start, shown under the button.
+    pub open_error: Option<String>,
+    /// Runs `code` with these arguments; a no-op in tests and renders.
+    pub open_file: fn(&[OsString]) -> io::Result<()>,
     /// The running app, to hide the Dock icon again when the window closes.
     pub app: Option<AppHandle<Window>>,
 }
 
 impl Window {
-    pub fn new(checkout: PathBuf, open_link: fn(&str)) -> Window {
+    pub fn new(checkout: PathBuf, open_file: fn(&[OsString]) -> io::Result<()>) -> Window {
         let mut window = Window {
             checkout,
             inventory: None,
@@ -57,8 +62,9 @@ impl Window {
             selected: None,
             sidebar: PaneState::new(220.0).range(180.0, 320.0),
             inspector: PaneState::new(340.0).range(260.0, 520.0),
-            opened: Vec::new(),
-            open_link,
+            last_opened: None,
+            open_error: None,
+            open_file,
             app: None,
         };
         window.rebuild();
@@ -111,14 +117,16 @@ impl Window {
     }
 
     pub fn open_selected(&mut self) {
-        let Some(link) = self
+        let Some(args) = self
             .selected_item()
-            .and_then(|item| place::editor_link(&self.checkout, &item.origin))
+            .and_then(|item| place::code_args(&self.checkout, &item.origin))
         else {
             return;
         };
-        (self.open_link)(&link);
-        self.opened.push(link);
+        self.open_error = (self.open_file)(&args)
+            .err()
+            .map(|err| format!("VS Code's code did not start: {err}"));
+        self.last_opened = Some(args);
     }
 
     fn query(&self) -> &str {
@@ -488,14 +496,28 @@ fn detail(window: &Window, k: &Kit) -> El {
         pane = pane.child(field("Declared in", &place));
     }
     if item.section != Section::Status {
+        let label = if item.origin.line.is_some() {
+            "Open in VS Code"
+        } else {
+            "Open file in VS Code"
+        };
         pane = pane.child(
-            Button::new("Open in VS Code")
+            Button::new(label)
                 .variant(ButtonVariant::Outline)
                 .disabled(item.origin.file.is_none())
                 .on_press(Window::open_selected)
                 .build(k)
                 .key("open"),
         );
+        if let Some(error) = &window.open_error {
+            pane = pane.child(
+                text(error.clone())
+                    .font(k.ty.small)
+                    .color(c.danger.fg)
+                    .wrap()
+                    .key("open-error"),
+            );
+        }
     }
     pane
 }

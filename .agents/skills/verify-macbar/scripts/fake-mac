@@ -5,7 +5,8 @@
 # A scenario without its own inventory answers with the map scenario's.
 set -euo pipefail
 
-scenario=${MACBAR_SCENARIO:?set MACBAR_SCENARIO to a tests/fixtures scenario directory}
+requested=${MACBAR_SCENARIO:?set MACBAR_SCENARIO to a tests/fixtures scenario directory}
+scenario=$requested
 subcommand=${1:?usage: fake-mac <status|doctor|updates|inventory> --json}
 [ "${2:-}" = --json ] || {
 	echo "fake-mac: only --json is answered" >&2
@@ -15,7 +16,7 @@ if [ "$subcommand" = inventory ] && [ ! -f "$scenario/inventory.json" ]; then
 	scenario=$scenario/../map
 fi
 [ -f "$scenario/$subcommand.json" ] || {
-	echo "fake-mac: no $subcommand in $scenario" >&2
+	echo "fake-mac: no $subcommand in $requested" >&2
 	exit 2
 }
 cat "$scenario/$subcommand.json"

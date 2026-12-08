@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -228,7 +229,7 @@ fn lines_are_resolved_from_the_checkout() {
 }
 
 #[test]
-fn the_editor_link_opens_the_file_at_its_line() {
+fn code_opens_the_file_at_its_line_when_one_is_known() {
     let origin = |file: Option<&str>, line| Origin {
         file: file.map(str::to_owned),
         line,
@@ -236,18 +237,20 @@ fn the_editor_link_opens_the_file_at_its_line() {
     };
     let checkout = Path::new("/Users/me/my dotfiles");
     assert_eq!(
-        place::editor_link(
+        place::code_args(
             checkout,
             &origin(Some("modules/darwin/homebrew.nix"), Some(105))
-        )
-        .as_deref(),
-        Some("vscode://file/Users/me/my%20dotfiles/modules/darwin/homebrew.nix:105")
+        ),
+        Some(vec![
+            OsString::from("--goto"),
+            OsString::from("/Users/me/my dotfiles/modules/darwin/homebrew.nix:105")
+        ])
     );
     assert_eq!(
-        place::editor_link(checkout, &origin(Some("flake.nix"), None)).as_deref(),
-        Some("vscode://file/Users/me/my%20dotfiles/flake.nix:1")
+        place::code_args(checkout, &origin(Some("flake.nix"), None)),
+        Some(vec![OsString::from("/Users/me/my dotfiles/flake.nix")])
     );
-    assert_eq!(place::editor_link(checkout, &origin(None, None)), None);
+    assert_eq!(place::code_args(checkout, &origin(None, None)), None);
 }
 
 fn press(rt: &mut Runtime<Window>, key: &str) {
@@ -258,7 +261,7 @@ fn press(rt: &mut Runtime<Window>, key: &str) {
 }
 
 fn opened() -> Window {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| {});
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| Ok(()));
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
     state
@@ -275,8 +278,11 @@ fn the_window_shows_a_section_selects_an_item_and_opens_its_file() {
     assert!(rt.find("finding").is_some(), "the brew finding shows");
     press(&mut rt, "open");
     assert_eq!(
-        rt.state.opened,
-        ["vscode://file/Users/me/dotfiles/modules/darwin/homebrew.nix:105"]
+        rt.state.last_opened,
+        Some(vec![
+            OsString::from("--goto"),
+            OsString::from("/Users/me/dotfiles/modules/darwin/homebrew.nix:105")
+        ])
     );
 }
 
@@ -299,4 +305,28 @@ fn picking_a_section_ends_a_search() {
         rt.find("item:setting:system.defaults.dock.autohide")
             .is_none()
     );
+}
+
+#[test]
+fn a_missing_code_is_shown_under_the_button() {
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| {
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+    });
+    state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
+    state.set_inventory(Ok(inventory()));
+    state.show_section(Section::Apps);
+    state.selected = Some("app:cask:zed".to_owned());
+    let mut rt = Runtime::new(state, window::view, window::SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    assert!(rt.find("open-error").is_none());
+    press(&mut rt, "open");
+    assert!(
+        rt.state
+            .open_error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("VS Code's code did not start")),
+        "{:?}",
+        rt.state.open_error
+    );
+    assert!(rt.find("open-error").is_some(), "the error shows");
 }

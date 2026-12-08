@@ -1,5 +1,7 @@
+use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -50,7 +52,7 @@ fn main() -> ExitCode {
     let checkout = mac.checkout.clone();
     let app = app
         .init(move || {
-            let mut state = Window::new(checkout, open_link);
+            let mut state = Window::new(checkout, open_in_code);
             state.app = Some(handle);
             state
         })
@@ -95,7 +97,7 @@ fn main() -> ExitCode {
                         eprintln!("macbar: the refresh thread has stopped");
                     }
                 }
-                Some(Action::OpenMap) => open_map(&app, &mac, &signals_of(&signals)),
+                Some(Action::OpenMap) => open_map(&app, &mac, &signals),
                 Some(Action::Quit) => app.quit(),
                 None => eprintln!("macbar: no action for menu item {id}"),
             },
@@ -148,16 +150,15 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Mac>, String> {
 
 /// `AppSpec` needs a plain `init`; `App::init` replaces it with the real one.
 fn blank() -> Window {
-    Window::new(PathBuf::new(), open_link)
+    Window::new(PathBuf::new(), open_in_code)
 }
 
 /// Shows the Map with a Dock icon while it is open, and reads the inventory
 /// again so it describes the generation that is running now.
-fn open_map(app: &AppHandle<Window>, mac: &Mac, signals: &Signals) {
+fn open_map(app: &AppHandle<Window>, mac: &Mac, signals: &Shared<Signals>) {
     app.set_dock_icon(true);
     app.open();
-    let (status, doctor) = (signals.status.clone(), signals.doctor.clone());
-    app.update_if(move |window, _| window.set_signals(status, doctor));
+    sync_window(app, signals);
     let app = app.clone();
     let mac = mac.clone();
     thread::spawn(move || {
@@ -167,6 +168,17 @@ fn open_map(app: &AppHandle<Window>, mac: &Mac, signals: &Signals) {
         });
         report(Subcommand::Inventory, &inventory);
         app.update(move |window, _| window.set_inventory(inventory));
+    });
+}
+
+/// Gives the Map the latest status and doctor readings. The update reads the
+/// shared signals when it runs, not when it is queued, so an update queued
+/// earlier can never put back an older reading.
+fn sync_window(app: &AppHandle<Window>, signals: &Shared<Signals>) {
+    let signals = Arc::clone(signals);
+    app.update_if(move |window, _| {
+        let current = signals_of(&signals);
+        window.set_signals(current.status, current.doctor)
     });
 }
 
@@ -196,13 +208,12 @@ fn refresh(
                 report(Subcommand::Status, &status);
                 report(Subcommand::Doctor, &doctor);
                 {
-                    let (status, doctor) = (Some(status.clone()), Some(doctor.clone()));
-                    app.update_if(move |window, _| window.set_signals(status, doctor));
+                    let mut signals = signals.lock().unwrap_or_else(PoisonError::into_inner);
+                    signals.status = Some(status);
+                    signals.doctor = Some(doctor);
+                    signals.checked_at = Some(SystemTime::now());
                 }
-                let mut signals = signals.lock().unwrap_or_else(PoisonError::into_inner);
-                signals.status = Some(status);
-                signals.doctor = Some(doctor);
-                signals.checked_at = Some(SystemTime::now());
+                sync_window(&app, &signals);
             }
             Ok(Message::Updates(updates)) => {
                 running.updates = false;
@@ -356,8 +367,20 @@ fn notify(signals: &Signals) {
     }
 }
 
-fn open_link(url: &str) {
-    open(url.to_owned());
+/// Runs VS Code's `code`, which the dotfiles put on the agent's PATH. Only
+/// the start is awaited, so a missing `code` reaches the window.
+fn open_in_code(args: &[OsString]) -> io::Result<()> {
+    let mut child = Command::new("code")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()?;
+    thread::spawn(move || match child.wait() {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("macbar: code failed: {status}"),
+        Err(err) => eprintln!("macbar: code failed: {err}"),
+    });
+    Ok(())
 }
 
 fn open(url: String) {

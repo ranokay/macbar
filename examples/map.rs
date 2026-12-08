@@ -16,13 +16,12 @@ const STATUS: &str = include_str!("../tests/fixtures/map/status.json");
 const DOCTOR: &str = include_str!("../tests/fixtures/map/doctor.json");
 
 fn init() -> Window {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| {});
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| Ok(()));
     let status: Status = serde_json::from_str(STATUS).expect("status fixture");
     let doctor: Vec<DoctorRow> = serde_json::from_str(DOCTOR).expect("doctor fixture");
     let inventory: Inventory = serde_json::from_str(INVENTORY).expect("inventory fixture");
     state.set_signals(Some(Ok(status)), Some(Ok(doctor)));
     state.set_inventory(Ok(inventory));
-    state.selected = Some("doctor:defaults".to_owned());
     state
 }
 
@@ -47,13 +46,14 @@ const SCENES: &[Scene] = &[
     ("services", |s| {
         show(s, Section::Services, "service:sh.atuin.daemon")
     }),
+    // A search runs across every section, so no section shows as picked.
     ("search", |s| {
         s.query = TextEdit::new("dock");
         s.selected = Some("setting:system.defaults.dock.autohide".to_owned());
     }),
+    // Before `mac` answers: no inventory, status or doctor reading yet.
     ("loading", |s| {
-        s.inventory = None;
-        s.set_signals(None, None);
+        *s = Window::new(s.checkout.clone(), |_| Ok(()));
         s.show_section(Section::Apps);
     }),
 ];
