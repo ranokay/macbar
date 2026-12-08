@@ -32,8 +32,16 @@ fi
 
 [tasks.dev]
 description = "Run macbar from the checkout"
-run = "cargo run"
+run = "cargo run -- --mac \"$(command -v mac)\" --checkout \"$HOME/dotfiles\""
 
 [tasks.build]
 description = "Build the release binary"
 run = "cargo build --release --locked"
+
+[tasks.bundle]
+description = "Build target/bundle/Macbar.app, signed ad hoc"
+run = "scripts/bundle"
+
+[tasks."verify:macbar"]
+description = "Drive macbar's real menu for verification"
+run = ".agents/skills/verify-macbar/scripts/verify"

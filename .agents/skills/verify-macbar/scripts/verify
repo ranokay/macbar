@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+# The agent-facing CLI of the verify-macbar skill: start one macbar against a
+# fixture scenario or the real `mac`, open its real menu through cua-driver,
+# capture it, and stop what it started. Every command prints one JSON object.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../../../.." && pwd)
+scripts=$(cd "$(dirname "$0")" && pwd)
+state=${MACBAR_VERIFY_STATE:-$HOME/Library/Caches/macbar-verify}
+scenarios="clear todo problem unknown live"
+
+str() {
+	X=$1 yq -n -o=json 'strenv(X)'
+}
+
+reply() {
+	printf '{%s}\n' "$1"
+}
+
+refuse() {
+	reply "\"ok\": false, \"error\": $(str "$1"), \"alternative\": $(str "$2")"
+	exit 1
+}
+
+running_pid() {
+	[ -f "$state/pid" ] || return 1
+	local pid
+	pid=$(<"$state/pid")
+	kill -0 "$pid" 2>/dev/null || return 1
+	printf '%s\n' "$pid"
+}
+
+position() {
+	[ -f "$state/log" ] || return 1
+	grep -E '^macbar: menu bar item at [0-9-]+,[0-9-]+ size [0-9]+x[0-9]+$' "$state/log" | tail -n 1 |
+		sed -E 's/^macbar: menu bar item at ([0-9-]+),([0-9-]+) size ([0-9]+)x([0-9]+)$/\1 \2 \3 \4/'
+}
+
+summary() {
+	grep -E "^macbar: (Problem|Something to do|Can't tell|All clear)" "$state/log" | tail -n 1 | sed 's/^macbar: //'
+}
+
+read_all() {
+	local name
+	for name in status doctor updates; do
+		grep -qE "^macbar: (read mac $name|mac $name failed: )" "$state/log" || return 1
+	done
+}
+
+click_at() {
+	cua-driver call click "{\"scope\":\"desktop\",\"x\":$1,\"y\":$2,\"session\":\"verify-macbar\",\"post_action_wait\":\"none\"}" >&2
+}
+
+click_item() {
+	local x y width height
+	read -r x y width height < <(position) || refuse "macbar has not logged its menu bar position" "mise run verify:macbar -- doctor"
+	click_at $((x + width / 2)) $((y + height / 2))
+}
+
+# The open menu, then each open submenu: "window_id x y" per line, the origin
+# in points from the top left of the main display.
+menus() {
+	local pid
+	pid=$(running_pid) || return 0
+	cua-driver call list_windows "{\"pid\":$pid,\"session\":\"verify-macbar\"}" 2>/dev/null |
+		yq -p=json '[.windows[] | select(.layer == 101 and .is_on_screen)] | sort_by(.window_id) | .[] | [.window_id, .bounds.x, .bounds.y] | join(" ")'
+}
+
+# Captures one menu window without what is behind it, and prints the capture's
+# scale. A submenu is a child window, and the capture holds it too, scaled
+# down to fit the parent window's size.
+capture_menu() {
+	cua-driver call get_window_state "{\"pid\":$(running_pid),\"window_id\":$1,\"include_accessibility_tree\":false,\"screenshot_out_file\":\"$2\",\"max_image_dimension\":0,\"session\":\"verify-macbar\"}" 2>/dev/null |
+		yq -p=json '.screenshot_scale'
+}
+
+menu_image() {
+	swift "$scripts/menu-image.swift" "$@"
+}
+
+commands() {
+	reply '"ok": true, "commands": [
+    {"name": "commands", "destructive": false, "description": "List these commands"},
+    {"name": "doctor", "destructive": false, "description": "Report the macbar this skill started: pid, scenario, state, menu bar position, cua-driver permissions"},
+    {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|live] [--bundle]"},
+    {"name": "open-menu", "destructive": true, "description": "Click the menu bar item through cua-driver so its native menu opens"},
+    {"name": "open-submenu", "destructive": true, "description": "Click the row of the open menu whose text contains LABEL so its submenu opens: open-submenu LABEL"},
+    {"name": "screenshot", "destructive": false, "description": "With a menu open, capture its windows alone; with none, crop the menu bar around the item: screenshot --out FILE"},
+    {"name": "close-menu", "destructive": true, "description": "Click the menu bar item again so the open menu closes"},
+    {"name": "stop", "destructive": true, "description": "Stop the macbar this skill started"}
+  ]'
+}
+
+doctor() {
+	local pid
+	pid=$(running_pid) || refuse "no macbar started by this skill is running" "mise run verify:macbar -- launch --scenario todo"
+	local x y width height
+	read -r x y width height < <(position) || refuse "macbar has not logged its menu bar position yet" "mise run verify:macbar -- doctor"
+	local permissions
+	permissions=$(cua-driver permissions status --json 2>/dev/null | yq -p=json -o=json -I=0 '{"accessibility": .accessibility, "screen_recording": .screen_recording}')
+	reply "\"ok\": true, \"pid\": $pid, \"scenario\": $(str "$(<"$state/scenario")"), \"binary\": $(str "$(<"$state/binary")"), \"state\": $(str "$(summary)"), \"position\": {\"x\": $x, \"y\": $y, \"width\": $width, \"height\": $height}, \"cua_driver\": $permissions, \"log\": $(str "$state/log")"
+}
+
+launch() {
+	local scenario=todo bundle=false dry=false
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--scenario)
+			scenario=${2:?--scenario needs a name}
+			shift 2
+			;;
+		--bundle)
+			bundle=true
+			shift
+			;;
+		--dry-run)
+			dry=true
+			shift
+			;;
+		*) refuse "unknown launch argument $1" "mise run verify:macbar -- launch --scenario todo" ;;
+		esac
+	done
+	case " $scenarios " in
+	*" $scenario "*) ;;
+	*) refuse "unknown scenario $scenario" "mise run verify:macbar -- launch --scenario todo" ;;
+	esac
+	if [ "$dry" = true ]; then
+		reply "\"ok\": true, \"dry_run\": true, \"scenario\": $(str "$scenario"), \"bundle\": $bundle"
+		return
+	fi
+	if pid=$(running_pid); then
+		refuse "macbar $pid from an earlier launch is still running" "mise run verify:macbar -- stop"
+	fi
+	local binary
+	if [ "$bundle" = true ]; then
+		binary="$("$root/scripts/bundle" "$state/bundle" | tail -n 1)/Contents/MacOS/macbar"
+	else
+		cargo build --locked --manifest-path "$root/Cargo.toml" >&2
+		binary=$root/target/debug/macbar
+	fi
+	mkdir -p "$state"
+	local mac checkout
+	if [ "$scenario" = live ]; then
+		mac=$(command -v mac) || refuse "mac is not on PATH" "mise run verify:macbar -- launch --scenario todo"
+		checkout=$HOME/dotfiles
+	else
+		mac=$scripts/fake-mac
+		checkout=$root
+	fi
+	printf '%s\n' "$scenario" >"$state/scenario"
+	printf '%s\n' "$binary" >"$state/binary"
+	MACBAR_SCENARIO=$root/tests/fixtures/$scenario nohup "$binary" --mac "$mac" --checkout "$checkout" >"$state/log" 2>&1 &
+	printf '%s\n' "$!" >"$state/pid"
+	local waited=0
+	until read_all && position >/dev/null; do
+		running_pid >/dev/null || refuse "macbar exited: $(tail -n 3 "$state/log")" "mise run verify:macbar -- launch --scenario $scenario"
+		[ "$waited" -lt 600 ] || refuse "macbar read nothing within 600 s" "mise run verify:macbar -- doctor"
+		sleep 1
+		waited=$((waited + 1))
+	done
+	doctor
+}
+
+screenshot() {
+	local out=""
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--out)
+			out=${2:?--out needs a file}
+			shift 2
+			;;
+		*) refuse "unknown screenshot argument $1" "mise run verify:macbar -- screenshot --out FILE" ;;
+		esac
+	done
+	[ -n "$out" ] || refuse "screenshot needs --out FILE" "mise run verify:macbar -- screenshot --out FILE"
+	running_pid >/dev/null || refuse "no macbar started by this skill is running" "mise run verify:macbar -- launch --scenario todo"
+	local windows
+	windows=$(menus)
+	if [ -n "$windows" ]; then
+		local id count raw=$state/menu.png
+		read -r id _ <<<"$windows"
+		count=$(grep -c . <<<"$windows")
+		capture_menu "$id" "$raw" >/dev/null
+		[ -f "$raw" ] || refuse "cua-driver captured nothing for menu window $id" "mise run verify:macbar -- doctor"
+		menu_image trim "$raw" "$out"
+		rm -f "$raw"
+		reply "\"ok\": true, \"path\": $(str "$out"), \"captured\": \"menu\", \"submenus\": $((count - 1))"
+		return
+	fi
+	local x y width height
+	read -r x y width height < <(position) || refuse "macbar has not logged its menu bar position" "mise run verify:macbar -- doctor"
+	local full=$state/desktop.png left=$((x - 24)) right=$((x + width + 24)) screen
+	[ "$left" -ge 0 ] || left=0
+	cua-driver call get_desktop_state "{\"screenshot_out_file\":\"$full\",\"max_image_dimension\":0,\"session\":\"verify-macbar\"}" >/dev/null
+	[ -f "$full" ] || refuse "cua-driver captured no desktop" "mise run verify:macbar -- doctor"
+	screen=$(sips -g pixelWidth "$full" 2>/dev/null | awk '/pixelWidth/ { print $2 }') || screen=""
+	[ -n "$screen" ] || refuse "sips could not read the width of $full" "mise run verify:macbar -- doctor"
+	[ "$right" -le "$screen" ] || right=$screen
+	# Down to 8 pixels under the item: the window below the menu bar starts
+	# where the bar ends, and the bar's height is not logged.
+	local tall=$((y + height + 8))
+	sips -c "$tall" $((right - left)) --cropOffset 0 "$left" "$full" --out "$out" >/dev/null
+	rm -f "$full"
+	reply "\"ok\": true, \"path\": $(str "$out"), \"captured\": \"item\", \"crop\": {\"x\": $left, \"y\": 0, \"width\": $((right - left)), \"height\": $tall}"
+}
+
+open_submenu() {
+	local label="" dry=false
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--dry-run) dry=true ;;
+		*)
+			[ -z "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agent versions'"
+			label=$1
+			;;
+		esac
+		shift
+	done
+	if [ "$dry" = true ]; then
+		reply "\"ok\": true, \"dry_run\": true, \"command\": \"open-submenu\", \"label\": $(str "$label")"
+		return
+	fi
+	[ -n "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agent versions'"
+	running_pid >/dev/null || refuse "no macbar started by this skill is running" "mise run verify:macbar -- launch --scenario todo"
+	local windows
+	windows=$(menus)
+	[ -n "$windows" ] || refuse "no menu is open" "mise run verify:macbar -- open-menu"
+	# With a submenu open the capture is scaled, so a row's place in it is not
+	# its place on screen.
+	[ "$(grep -c . <<<"$windows")" -eq 1 ] || refuse "a submenu is already open" "mise run verify:macbar -- close-menu"
+	local id wx wy scale found image=$state/find.png
+	read -r id wx wy <<<"$windows"
+	scale=$(capture_menu "$id" "$image")
+	found=$(menu_image find "$image" "$label") || {
+		rm -f "$image"
+		refuse "no row of the open menu reads $label" "mise run verify:macbar -- screenshot --out FILE"
+	}
+	rm -f "$image"
+	local cx cy
+	read -r cx cy <<<"$found"
+	click_at "$(awk -v p="$wx" -v s="$scale" -v c="$cx" 'BEGIN { printf "%d", p * s + c }')" \
+		"$(awk -v p="$wy" -v s="$scale" -v c="$cy" 'BEGIN { printf "%d", p * s + c }')"
+	sleep 1
+	[ "$(menus | grep -c .)" -gt 1 ] || refuse "the row reading $label opened no submenu" "mise run verify:macbar -- screenshot --out FILE"
+	reply "\"ok\": true, \"command\": \"open-submenu\", \"label\": $(str "$label")"
+}
+
+menu_click() {
+	local name=$1
+	shift
+	if [ "${1:-}" = --dry-run ]; then
+		reply "\"ok\": true, \"dry_run\": true, \"command\": $(str "$name")"
+		return
+	fi
+	[ $# -eq 0 ] || refuse "$name takes no arguments" "mise run verify:macbar -- $name"
+	running_pid >/dev/null || refuse "no macbar started by this skill is running" "mise run verify:macbar -- launch --scenario todo"
+	click_item
+	sleep 1
+	reply "\"ok\": true, \"command\": $(str "$name")"
+}
+
+stop() {
+	if [ "${1:-}" = --dry-run ]; then
+		reply '"ok": true, "dry_run": true, "command": "stop"'
+		return
+	fi
+	[ $# -eq 0 ] || refuse "stop takes no arguments" "mise run verify:macbar -- stop"
+	local pid
+	if pid=$(running_pid); then
+		kill "$pid"
+	fi
+	rm -f "$state/pid"
+	reply "\"ok\": true, \"stopped\": $(str "${pid:-none}"), \"log\": $(str "$state/log")"
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+case $command in
+commands) commands ;;
+doctor) doctor ;;
+launch) launch "$@" ;;
+open-menu | close-menu) menu_click "$command" "$@" ;;
+open-submenu) open_submenu "$@" ;;
+screenshot) screenshot "$@" ;;
+stop) stop "$@" ;;
+*) refuse "unknown command ${command:-<none>}" "mise run verify:macbar -- commands" ;;
+esac

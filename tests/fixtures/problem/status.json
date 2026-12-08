@@ -1,0 +1,17 @@
+{
+  "host": "mac",
+  "generation": "21",
+  "system": "/nix/store/p1xplgcns94bb7ccfil0slsgcgk9jb28-darwin-system-27.05.47d60cd",
+  "revision": "bd31a0a4b5d34a1b3bd0f6c2c1e7d7f0b2e2a9c1",
+  "revision_dirty": false,
+  "commits_behind_head": 2,
+  "flake_lock_age_days": 3,
+  "dirty_files": 0,
+  "free_gib": 12,
+  "nix_store": "21.5G",
+  "agents": {
+    "claude": "2.1.339 (Claude Code)",
+    "codex": "0.174.0",
+    "opencode": "2.4.5"
+  }
+}

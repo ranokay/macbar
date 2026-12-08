@@ -1,0 +1,29 @@
+# Actions
+
+The menu's actions: each update PR opens in the browser; Apply…, Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`; Open Map… is disabled until v0.2; Check now refreshes; Quit ends macbar.
+
+## Sub-features
+
+- actions.pr: picking an update PR opens its URL with `open`.
+- actions.terminal: Apply…, Show diff… and Run doctor… open their Warp Tab Config.
+- actions.map: Open Map… is disabled.
+- actions.quit: Quit ends the process and removes the item.
+
+## How to get to it (user POV)
+
+- Open the menu and pick the item.
+
+## Driving it with verify:macbar
+
+Preconditions: baseline; for actions.terminal, the dotfiles configuration declares the `mac_*` Tab Configs (dotfiles #84).
+
+- PR: `launch --scenario todo`, `open-menu`, then click the "#89 …" row with `cua-driver call click` in desktop scope at the row's position in the crop; the browser opens https://github.com/ranokay/dotfiles/pull/89.
+- Run doctor…: pick it the same way; Warp opens a new window running `mac doctor`.
+- Open Map…: the crop shows it greyed out.
+- Quit: pick it; `doctor` then reports no running macbar and the item is gone from a fresh capture.
+
+## Gotchas
+
+- Never pick Apply… during verification: it activates a system.
+- Before dotfiles #84 declares the Tab Configs, Warp opens without running anything.
+- The URLs themselves are unit-tested in `tests/menu.rs`; drive them only to prove the hand-off.
