@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Builds the asset a v* tag publishes: Macbar.app, signed ad hoc, zipped
+# without resource forks or extended attributes. dotfiles unpacks it with
+# unzip in Nix, where an AppleDouble `._` file inside the bundle would break
+# the signature, so the zip is checked the same way before it is published.
+# Usage: scripts/release TAG [output directory]; prints the zip's path.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+tag=${1:?usage: scripts/release TAG [output directory]}
+out=${2:-$root/target/release-asset}
+
+fail() {
+	printf 'release: %s\n' "$1" >&2
+	exit 1
+}
+
+version=$(cargo metadata --no-deps --format-version 1 --manifest-path "$root/Cargo.toml" |
+	yq -p json -r '.packages[] | select(.name == "macbar") | .version')
+[ "$tag" = "v$version" ] || fail "tag $tag does not match the crate version $version"
+
+app=$("$root/scripts/bundle" "$out" | tail -n 1)
+plist=$app/Contents/Info.plist
+reported=$("$app/Contents/MacOS/macbar" --version)
+[ "$reported" = "macbar $version" ] || fail "the app reports \"$reported\", not \"macbar $version\""
+for key in CFBundleShortVersionString CFBundleVersion; do
+	found=$(plutil -extract "$key" raw "$plist")
+	[ "$found" = "$version" ] || fail "$key is $found, not $version"
+done
+found=$(plutil -extract CFBundleIdentifier raw "$plist")
+[ "$found" = com.ranokay.macbar ] || fail "CFBundleIdentifier is $found, not com.ranokay.macbar"
+
+zip=$out/Macbar.app.zip
+rm -f "$zip"
+ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "$zip"
+
+unpacked=$(mktemp -d)
+trap 'rm -rf "$unpacked"' EXIT
+unzip -q "$zip" -d "$unpacked"
+entries=$(find "$unpacked" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort | tr '\n' ' ')
+[ "$entries" = "Macbar.app " ] || fail "the zip holds $entries, not just Macbar.app"
+codesign --verify --strict "$unpacked/Macbar.app" >&2 || fail "Macbar.app unzipped from $zip does not verify"
+printf '%s\n' "$zip"

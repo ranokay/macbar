@@ -11,10 +11,12 @@ Profiles: universal, swift, apple
 - `mise run dev`: runs macbar from the checkout against the real `mac` and `~/dotfiles`
 - `mise run build`: builds the release binary in `target/release/macbar`
 - `mise run bundle`: builds `target/bundle/Macbar.app`, signed ad hoc; notifications work only from the bundle
+- `mise run release -- vX.Y.Z`: builds `Macbar.app.zip` the way a release publishes it; it refuses a tag other than `v` and `Cargo.toml`'s version
 - `mise run verify:macbar -- <command>`: opens and captures the real menu; see `.agents/skills/verify-macbar/SKILL.md`
 
 ## Constraints
 
+- Releases: a `v*` tag, pushed only with ranokay's approval, runs `.github/workflows/release.yml`. That runs the Gates on macOS, then `mise run release`, and publishes `Macbar.app.zip` to a GitHub release with generated notes, after checking GitHub's digest of it.
 - macbar only reads `mac … --json` and never writes the Mac's state or configuration, unless a dotfiles ADR superseding [ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md) changes that.
 - Rune is pinned to one `dev` revision. The `rune` dependency and every `[patch.crates-io]` line in `Cargo.toml` move together, at the same rev and URL.
 - No Factory Profile covers Rust yet: the cargo steps live in this repository's `hk.pkl`, and the Gate jobs run on a macOS runner because Rune's macOS backend does not build on Linux.

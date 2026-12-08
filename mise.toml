@@ -42,6 +42,10 @@ run = "cargo build --release --locked"
 description = "Build target/bundle/Macbar.app, signed ad hoc"
 run = "scripts/bundle"
 
+[tasks.release]
+description = "Build the zip a v* tag publishes: release TAG [output directory]"
+run = "scripts/release"
+
 [tasks."verify:macbar"]
 description = "Drive macbar's real menu for verification"
 run = ".agents/skills/verify-macbar/scripts/verify"
