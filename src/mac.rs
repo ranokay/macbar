@@ -82,12 +82,21 @@ impl Mac {
                         self.timeout.as_secs()
                     )));
                 }
-                Err(err) => {
-                    abandon(child);
-                    return Err(fail(format!("could not wait for it: {err}")));
-                }
+                // A non-blocking waitpid fails only with ECHILD: something else
+                // reaped the child, so its pid may already name another process
+                // and is not signalled. https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/waitpid.2.html
+                Err(err) => return Err(fail(format!("could not wait for it: {err}"))),
             }
         };
+        while !(stdout.is_finished() && stderr.is_finished()) {
+            if Instant::now() >= deadline {
+                return Err(fail(format!(
+                    "output still open after {} s",
+                    self.timeout.as_secs()
+                )));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
         let stdout = stdout.join().unwrap_or_default();
         let stderr = stderr.join().unwrap_or_default();
         interpret(subcommand, status.code(), &stdout, &stderr)

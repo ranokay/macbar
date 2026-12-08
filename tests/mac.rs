@@ -85,6 +85,23 @@ fn a_command_that_hangs_is_stopped_and_reported() {
 }
 
 #[test]
+fn output_held_open_by_a_process_left_behind_is_reported_by_the_deadline() {
+    let fake = FakeMac::new(
+        "held",
+        r#"sleep 5 &
+echo '{"prs":[],"commits_behind_main":0}'
+exit 0"#,
+    );
+    let started = Instant::now();
+    let failure = fake
+        .mac(Duration::from_secs(1))
+        .updates()
+        .expect_err("output still open");
+    assert_eq!(failure.reason, "output still open after 1 s");
+    assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
 fn a_missing_checkout_runs_nothing() {
     let fake = FakeMac::new("missing", "exit 0");
     let mut mac = fake.mac(Duration::from_secs(10));

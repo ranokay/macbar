@@ -192,7 +192,9 @@ screenshot() {
 	local full=$state/desktop.png left=$((x - 24)) right=$((x + width + 24)) screen
 	[ "$left" -ge 0 ] || left=0
 	cua-driver call get_desktop_state "{\"screenshot_out_file\":\"$full\",\"max_image_dimension\":0,\"session\":\"verify-macbar\"}" >/dev/null
+	[ -f "$full" ] || refuse "cua-driver captured no desktop" "mise run verify:macbar -- doctor"
 	screen=$(sips -g pixelWidth "$full" | awk '/pixelWidth/ { print $2 }')
+	[ -n "$screen" ] || refuse "sips could not read the width of $full" "mise run verify:macbar -- doctor"
 	[ "$right" -le "$screen" ] || right=$screen
 	# Down to 8 pixels under the item: the window below the menu bar starts
 	# where the bar ends, and the bar's height is not logged.
