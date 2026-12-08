@@ -24,6 +24,11 @@ use crate::map::{self, Item, Section};
 use crate::place;
 use crate::report::{DoctorRow, Status, Verdict};
 
+/// Runs VS Code's `code` with these arguments and returns once it started.
+/// Given the app, it reports a later failure back through
+/// [`Window::open_failed`]. A no-op in tests and renders.
+pub type OpenFile = fn(&[OsString], Option<AppHandle<Window>>) -> io::Result<()>;
+
 pub const SIZE: (f32, f32) = (1100.0, 700.0);
 pub const MIN_SIZE: (f32, f32) = (760.0, 460.0);
 
@@ -39,18 +44,17 @@ pub struct Window {
     pub selected: Option<String>,
     pub sidebar: PaneState,
     pub inspector: PaneState,
-    /// The `code` arguments the window last ran.
+    /// The `code` arguments last run for the selected item.
     pub last_opened: Option<Vec<OsString>>,
-    /// Why the last `code` could not start, shown under the button.
+    /// Why that `code` failed, shown under the selected item's button.
     pub open_error: Option<String>,
-    /// Runs `code` with these arguments; a no-op in tests and renders.
-    pub open_file: fn(&[OsString]) -> io::Result<()>,
+    pub open_file: OpenFile,
     /// The running app, to hide the Dock icon again when the window closes.
     pub app: Option<AppHandle<Window>>,
 }
 
 impl Window {
-    pub fn new(checkout: PathBuf, open_file: fn(&[OsString]) -> io::Result<()>) -> Window {
+    pub fn new(checkout: PathBuf, open_file: OpenFile) -> Window {
         let mut window = Window {
             checkout,
             inventory: None,
@@ -97,18 +101,30 @@ impl Window {
             _ => None,
         };
         self.items = map::items(inventory, self.status.as_ref(), self.doctor.as_ref());
-        if let Some(key) = &self.selected
-            && !self.items.iter().any(|item| &item.key == key)
-        {
-            self.selected = None;
+        let gone = self
+            .selected
+            .as_ref()
+            .is_some_and(|key| !self.items.iter().any(|item| &item.key == key));
+        if gone {
+            self.select(None);
         }
+    }
+
+    /// Selects an item, or none. What was opened, and why it failed, belong
+    /// to the item it was opened for, so they go with the selection.
+    pub fn select(&mut self, key: Option<String>) {
+        if self.selected != key {
+            self.last_opened = None;
+            self.open_error = None;
+        }
+        self.selected = key;
     }
 
     /// Shows a section's items, which ends a search.
     pub fn show_section(&mut self, section: Section) {
         self.section = section;
         self.query = TextEdit::new("");
-        self.selected = None;
+        self.select(None);
     }
 
     pub fn selected_item(&self) -> Option<&Item> {
@@ -123,10 +139,20 @@ impl Window {
         else {
             return;
         };
-        self.open_error = (self.open_file)(&args)
+        self.open_error = (self.open_file)(&args, self.app.clone())
             .err()
             .map(|err| format!("VS Code's code did not start: {err}"));
         self.last_opened = Some(args);
+    }
+
+    /// Records that `code` with `args` failed after it started. A failure for
+    /// an item no longer selected is dropped; returns whether it was shown.
+    pub fn open_failed(&mut self, args: &[OsString], error: String) -> bool {
+        if self.last_opened.as_deref() != Some(args) {
+            return false;
+        }
+        self.open_error = Some(error);
+        true
     }
 
     fn query(&self) -> &str {
@@ -182,7 +208,7 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     }
     let search = search
         .on_edit(|window: &mut Window| &mut window.query)
-        .on_change(|window: &mut Window, _| window.selected = None)
+        .on_change(|window: &mut Window, _| window.select(None))
         .build(&k)
         .key("search");
     let inspector_toggle = IconButton::new(&shell::INSPECTOR)
@@ -348,7 +374,7 @@ fn item_row(window: &Window, item: &Item, searching: bool, k: &Kit) -> El {
             Color::TRANSPARENT
         })
         .hover_fill(if selected { c.layer_02 } else { c.hover })
-        .on_press(move |window: &mut Window| window.selected = Some(key.clone()))
+        .on_press(move |window: &mut Window| window.select(Some(key.clone())))
         .child(dot(item.finding.as_ref(), k))
         .child(
             col()

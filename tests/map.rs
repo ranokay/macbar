@@ -268,7 +268,7 @@ fn press(rt: &mut Runtime<Window>, key: &str) {
 }
 
 fn opened() -> Window {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| Ok(()));
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| Ok(()));
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
     state
@@ -316,7 +316,7 @@ fn picking_a_section_ends_a_search() {
 
 #[test]
 fn a_missing_code_is_shown_under_the_button() {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| {
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| {
         Err(std::io::Error::from(std::io::ErrorKind::NotFound))
     });
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
@@ -336,4 +336,29 @@ fn a_missing_code_is_shown_under_the_button() {
         rt.state.open_error
     );
     assert!(rt.find("open-error").is_some(), "the error shows");
+}
+
+#[test]
+fn an_open_failure_belongs_to_the_item_it_was_for() {
+    let mut rt = Runtime::new(opened(), window::view, window::SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    press(&mut rt, "section:apps");
+    press(&mut rt, "item:app:cask:zed");
+    press(&mut rt, "open");
+    let args = rt.state.last_opened.clone().expect("code ran");
+    // As the thread waiting on `code` reports a non-zero exit.
+    let failed = args.clone();
+    assert!(rt.update_if(move |window, _| {
+        window.open_failed(&failed, "VS Code's code failed: exit status: 1".to_owned())
+    }));
+    rt.frame(0.1);
+    assert!(rt.find("open-error").is_some(), "a late failure shows");
+    press(&mut rt, "item:app:cask:raycast");
+    assert_eq!(rt.state.open_error, None, "another item starts clean");
+    assert!(rt.find("open-error").is_none());
+    assert!(
+        !rt.update_if(move |window, _| window.open_failed(&args, "late".to_owned())),
+        "a failure for an item no longer selected is dropped"
+    );
+    assert_eq!(rt.state.open_error, None);
 }

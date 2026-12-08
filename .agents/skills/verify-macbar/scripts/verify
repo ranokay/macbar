@@ -291,6 +291,12 @@ map() {
 		esac
 	done
 	[ -n "$out" ] || refuse "map needs --out DIR" "mise run verify:macbar -- map --out \"\$(evidence path)\""
+	themes=${themes:-light dark}
+	# A dry run builds and runs nothing, so it can't name the example's scenes.
+	if [ "$dry" = true ]; then
+		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $(str "${scenes:-all}"), \"themes\": $(str "$themes")"
+		return
+	fi
 	cargo build --locked --manifest-path "$root/Cargo.toml" --example map >&2
 	local example=$root/target/debug/examples/map known scene theme file renders="" count=0
 	known=$("$example" --list-scenes | paste -s -d ' ' -)
@@ -301,11 +307,6 @@ map() {
 		esac
 	done
 	scenes=${scenes:-$known}
-	themes=${themes:-light dark}
-	if [ "$dry" = true ]; then
-		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $(str "$scenes"), \"themes\": $(str "$themes")"
-		return
-	fi
 	mkdir -p "$out"
 	for scene in $scenes; do
 		for theme in $themes; do

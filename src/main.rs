@@ -367,18 +367,26 @@ fn notify(signals: &Signals) {
     }
 }
 
-/// Runs VS Code's `code`, which the dotfiles put on the agent's PATH. Only
-/// the start is awaited, so a missing `code` reaches the window.
-fn open_in_code(args: &[OsString]) -> io::Result<()> {
+/// Runs VS Code's `code`, which the dotfiles put on the agent's PATH. A
+/// missing `code` fails here; one that exits non-zero is reported to the
+/// window when it does, so the UI never waits on it.
+fn open_in_code(args: &[OsString], app: Option<AppHandle<Window>>) -> io::Result<()> {
     let mut child = Command::new("code")
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()?;
-    thread::spawn(move || match child.wait() {
-        Ok(status) if status.success() => {}
-        Ok(status) => eprintln!("macbar: code failed: {status}"),
-        Err(err) => eprintln!("macbar: code failed: {err}"),
+    let args = args.to_vec();
+    thread::spawn(move || {
+        let error = match child.wait() {
+            Ok(status) if status.success() => return,
+            Ok(status) => format!("VS Code's code failed: {status}"),
+            Err(err) => format!("VS Code's code failed: {err}"),
+        };
+        eprintln!("macbar: {error}");
+        if let Some(app) = app {
+            app.update_if(move |window, _| window.open_failed(&args, error));
+        }
     });
     Ok(())
 }

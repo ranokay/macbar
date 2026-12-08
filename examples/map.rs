@@ -16,7 +16,7 @@ const STATUS: &str = include_str!("../tests/fixtures/map/status.json");
 const DOCTOR: &str = include_str!("../tests/fixtures/map/doctor.json");
 
 fn init() -> Window {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_| Ok(()));
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| Ok(()));
     let status: Status = serde_json::from_str(STATUS).expect("status fixture");
     let doctor: Vec<DoctorRow> = serde_json::from_str(DOCTOR).expect("doctor fixture");
     let inventory: Inventory = serde_json::from_str(INVENTORY).expect("inventory fixture");
@@ -53,7 +53,7 @@ const SCENES: &[Scene] = &[
     }),
     // Before `mac` answers: no inventory, status or doctor reading yet.
     ("loading", |s| {
-        *s = Window::new(s.checkout.clone(), |_| Ok(()));
+        *s = Window::new(s.checkout.clone(), |_, _| Ok(()));
         s.show_section(Section::Apps);
     }),
 ];
