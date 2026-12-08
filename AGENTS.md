@@ -11,7 +11,7 @@ Profiles: universal, swift, apple
 - `mise run dev`: runs macbar from the checkout against the real `mac` and `~/dotfiles`
 - `mise run build`: builds the release binary in `target/release/macbar`
 - `mise run bundle`: builds `target/bundle/Macbar.app`, signed ad hoc; notifications work only from the bundle
-- `mise run release -- vX.Y.Z`: builds `Macbar.app.zip` the way a release publishes it; the tag must match `Cargo.toml`'s version
+- `mise run release -- vX.Y.Z`: builds `Macbar.app.zip` the way a release publishes it; it refuses a tag other than `v` and `Cargo.toml`'s version
 - `mise run verify:macbar -- <command>`: opens and captures the real menu; see `.agents/skills/verify-macbar/SKILL.md`
 
 ## Constraints
