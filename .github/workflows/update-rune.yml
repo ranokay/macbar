@@ -13,6 +13,10 @@ permissions:
 concurrency:
   group: update-rune
   cancel-in-progress: false
+# The runner's default shell has no pipefail; bash here gets -eo pipefail.
+defaults:
+  run:
+    shell: bash
 jobs:
   update:
     # Moving the pin and resolving the lock builds nothing, so Linux will do.
@@ -68,6 +72,6 @@ jobs:
           commit-message: Update Rune to ${{ steps.bump.outputs.short }}
           title: Update Rune to ${{ steps.bump.outputs.short }}
           body: |
-            Moves Rune's pinned `dev` revision from `${{ steps.bump.outputs.old }}` to `${{ steps.bump.outputs.new }}` ([changes](https://github.com/anomalyco/rune/compare/${{ steps.bump.outputs.old }}...${{ steps.bump.outputs.new }})), with every `[patch.crates-io]` line from Rune's own list at the new revision, Rust ${{ steps.bump.outputs.toolchain }} from Rune's `rust-toolchain.toml`, and `cargo update`.
+            Moves Rune's pinned `dev` revision from `${{ steps.bump.outputs.old }}` to `${{ steps.bump.outputs.new }}` ([changes](https://github.com/anomalyco/rune/compare/${{ steps.bump.outputs.old }}...${{ steps.bump.outputs.new }})), with the `[patch.crates-io]` list rebuilt from Rune's at the new revision, Rust ${{ steps.bump.outputs.toolchain }} from Rune's `rust-toolchain.toml`, and `cargo update`.
 
             The Gates run on this PR because the update App authored it, and GitHub signed its commit. Merge by hand after they are green.

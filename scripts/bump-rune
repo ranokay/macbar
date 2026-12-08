@@ -28,17 +28,28 @@ output() {
 	fi
 }
 
-# The keys of a TOML file's [patch.crates-io] table, one per line.
+# The keys of a TOML file's [patch.crates-io] table, one per line. Every
+# entry must be a one-line `key = { ... }`: a dotted key, a sub-table or a
+# multi-line entry would be lost in the rebuild, so any other line inside the
+# table, and a second header, fail instead.
 patch_keys() {
-	awk '/^\[/ { on = ($0 == "[patch.crates-io]"); next }
-		on && /^[A-Za-z0-9_-]+[[:space:]]*=/ { sub(/[[:space:]]*=.*/, ""); print }' "$1"
+	awk -v file="$2" '
+		/^\[patch\.crates-io\./ { bad = bad "\n  " $0; next }
+		/^\[/ { on = ($0 == "[patch.crates-io]"); if (on) headers++; next }
+		!on || /^[[:space:]]*(#|$)/ { next }
+		/^[A-Za-z0-9_-]+[[:space:]]*=[[:space:]]*\{.*\}[[:space:]]*(#.*)?$/ { sub(/[[:space:]]*=.*/, ""); print; next }
+		{ bad = bad "\n  " $0 }
+		END {
+			if (headers > 1) { print "bump-rune: " file " has " headers " [patch.crates-io] tables" > "/dev/stderr"; exit 1 }
+			if (bad != "") { print "bump-rune: " file " has [patch.crates-io] entries this script cannot carry over:" bad > "/dev/stderr"; exit 1 }
+		}' "$1"
 }
 
 old=$(sed -n -E 's|^rune = \{ git = "'"$url"'", rev = "([0-9a-f]{40})" \}$|\1|p' "$manifest")
 [ -n "$old" ] || fail "Cargo.toml has no rune dependency pinned to a rev of $url"
 
 if [ $# -gt 0 ]; then
-	new=$1
+	new=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
 else
 	new=$(git ls-remote "$url" refs/heads/dev | cut -f1)
 fi
@@ -57,13 +68,19 @@ curl -fsSL -o "$work/rust-toolchain.toml" "$raw/rust-toolchain.toml" ||
 
 toolchain=$(sed -n -E 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' "$work/rust-toolchain.toml")
 [ -n "$toolchain" ] || fail "Rune's rust-toolchain.toml at $new names no X.Y.Z channel"
-patch_keys "$work/Cargo.toml" >"$work/keys"
+patch_keys "$work/Cargo.toml" "Rune's Cargo.toml at $new" >"$work/keys"
 [ -s "$work/keys" ] || fail "Rune's Cargo.toml at $new has no [patch.crates-io] entries"
+# The rebuild keeps only Rune's list, so a patch of macbar's own would vanish.
+patch_keys "$manifest" Cargo.toml >"$work/ours"
+extra=$(grep -v -x -F -f "$work/keys" "$work/ours" || true)
+[ -z "$extra" ] || fail "Cargo.toml patches $(printf '%s' "$extra" | paste -sd ' ' -), which Rune at $new does not; move it by hand"
+[ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
 
 # The patch table must be the manifest's last, so everything after its header
 # can be rewritten.
 header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
 [ -n "$header" ] || fail "Cargo.toml has no [patch.crates-io] table"
+[[ $header =~ ^[0-9]+$ ]] || fail "Cargo.toml has more than one [patch.crates-io] table"
 if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
 	fail "Cargo.toml has a table after [patch.crates-io]"
 fi
