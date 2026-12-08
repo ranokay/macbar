@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use macbar::inventory::{Inventory, Origin};
 use macbar::map::{self, Item, Section};
+use macbar::place;
 use macbar::report::{DoctorRow, Status, Verdict};
 use macbar::window::{self, Window};
 use rune::{Env, Runtime};
@@ -113,26 +114,26 @@ fn a_doctor_finding_lands_on_the_item_it_names() {
 
 #[test]
 fn a_name_is_found_only_whole() {
-    assert!(map::mentions("missing casks: zed", "zed"));
-    assert!(map::mentions(
+    assert!(place::mentions("missing casks: zed", "zed"));
+    assert!(place::mentions(
         "missing casks: zed zed-preview",
         "zed-preview"
     ));
-    assert!(!map::mentions("missing casks: zed-preview", "zed"));
-    assert!(!map::mentions("missing casks: notzed", "zed"));
-    assert!(map::mentions(
+    assert!(!place::mentions("missing casks: zed-preview", "zed"));
+    assert!(!place::mentions("missing casks: notzed", "zed"));
+    assert!(place::mentions(
         "2 of 84 drifted: com.apple.dock.tilesize=64 (want 48);com.apple.dock.autohide=0 (want 1)",
         "com.apple.dock.autohide="
     ));
-    assert!(!map::mentions(
+    assert!(!place::mentions(
         "drifted: com.apple.dock.tilesizex=1",
         "com.apple.dock.tilesize="
     ));
-    assert!(map::mentions(
+    assert!(place::mentions(
         "missing: Stempel (1638437641); run mac apply",
         "(1638437641)"
     ));
-    assert!(!map::mentions("anything", ""));
+    assert!(!place::mentions("anything", ""));
 }
 
 #[test]
@@ -194,10 +195,10 @@ fn status_reports_what_it_could_not_read() {
 #[test]
 fn a_line_is_found_outside_comments() {
     let text = "# hk: pinned in packages/hk.nix\n  _1password-cli\n  bat # cat\n  inputs.self.packages.x.hk\n";
-    assert_eq!(map::locate(text, "hk"), Some(4));
-    assert_eq!(map::locate(text, "1password-cli"), Some(2));
-    assert_eq!(map::locate(text, "cat"), None);
-    assert_eq!(map::locate(text, "password-cli"), None);
+    assert_eq!(place::locate(text, "hk"), Some(4));
+    assert_eq!(place::locate(text, "1password-cli"), Some(2));
+    assert_eq!(place::locate(text, "cat"), None);
+    assert_eq!(place::locate(text, "password-cli"), None);
 }
 
 #[test]
@@ -210,7 +211,7 @@ fn lines_are_resolved_from_the_checkout() {
     )
     .expect("packages.nix");
     let mut inventory = inventory();
-    map::resolve_lines(&mut inventory, &checkout);
+    place::resolve_lines(&mut inventory, &checkout);
     let line = |name: &str| {
         inventory
             .apps
@@ -235,7 +236,7 @@ fn the_editor_link_opens_the_file_at_its_line() {
     };
     let checkout = Path::new("/Users/me/my dotfiles");
     assert_eq!(
-        map::editor_link(
+        place::editor_link(
             checkout,
             &origin(Some("modules/darwin/homebrew.nix"), Some(105))
         )
@@ -243,10 +244,10 @@ fn the_editor_link_opens_the_file_at_its_line() {
         Some("vscode://file/Users/me/my%20dotfiles/modules/darwin/homebrew.nix:105")
     );
     assert_eq!(
-        map::editor_link(checkout, &origin(Some("flake.nix"), None)).as_deref(),
+        place::editor_link(checkout, &origin(Some("flake.nix"), None)).as_deref(),
         Some("vscode://file/Users/me/my%20dotfiles/flake.nix:1")
     );
-    assert_eq!(map::editor_link(checkout, &origin(None, None)), None);
+    assert_eq!(place::editor_link(checkout, &origin(None, None)), None);
 }
 
 fn press(rt: &mut Runtime<Window>, key: &str) {

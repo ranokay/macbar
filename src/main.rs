@@ -7,8 +7,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use macbar::icon;
 use macbar::mac::{Failure, Mac, Reading, Subcommand};
-use macbar::map;
 use macbar::menu::{self, Action, Entry};
+use macbar::place;
 use macbar::report::{DoctorRow, Status, Updates};
 use macbar::schedule::{Due, Observation, Schedule};
 use macbar::signals::{Light, Signals};
@@ -162,7 +162,7 @@ fn open_map(app: &AppHandle<Window>, mac: &Mac, signals: &Signals) {
     let mac = mac.clone();
     thread::spawn(move || {
         let inventory = mac.inventory().map(|mut inventory| {
-            map::resolve_lines(&mut inventory, &mac.checkout);
+            place::resolve_lines(&mut inventory, &mac.checkout);
             inventory
         });
         report(Subcommand::Inventory, &inventory);

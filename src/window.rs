@@ -18,6 +18,7 @@ use rune_kit::{
 use crate::inventory::Inventory;
 use crate::mac::Reading;
 use crate::map::{self, Item, Section};
+use crate::place;
 use crate::report::{DoctorRow, Status, Verdict};
 
 pub const SIZE: (f32, f32) = (1100.0, 700.0);
@@ -112,7 +113,7 @@ impl Window {
     pub fn open_selected(&mut self) {
         let Some(link) = self
             .selected_item()
-            .and_then(|item| map::editor_link(&self.checkout, &item.origin))
+            .and_then(|item| place::editor_link(&self.checkout, &item.origin))
         else {
             return;
         };

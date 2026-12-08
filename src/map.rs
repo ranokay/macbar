@@ -1,16 +1,14 @@
 //! The Map window's model: everything `mac inventory --json` declares and what
 //! `mac status` and `mac doctor` read from the running system, as items in
 //! sections and groups, with one search across them and the doctor finding
-//! that names each item. Nothing here draws; `window` does.
-
-use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
+//! that names each item. Nothing here draws (`window` does) or reads files
+//! (`place` does).
 
 use serde_json::Value;
 
 use crate::inventory::{Inventory, Origin};
 use crate::mac::Reading;
+use crate::place::mentions;
 use crate::report::{DoctorRow, Status, Verdict};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -165,74 +163,6 @@ fn finding(needles: &[(&'static str, String)], rows: &[DoctorRow]) -> Option<Doc
                 .any(|(id, needle)| row.id == *id && mentions(&row.detail, needle))
         })
         .cloned()
-}
-
-/// Whether `text` holds `needle` as a whole name: no name character touches a
-/// side of it that is itself a name character, so `zed` is not found in
-/// `zed-preview`.
-pub fn mentions(text: &str, needle: &str) -> bool {
-    let name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '@' | '+');
-    if needle.is_empty() {
-        return false;
-    }
-    let start = needle.starts_with(name);
-    let end = needle.ends_with(name);
-    text.match_indices(needle).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
-        let after = text[at + needle.len()..].chars().next();
-        !(start && before.is_some_and(name)) && !(end && after.is_some_and(name))
-    })
-}
-
-/// The first line, from 1, that names `needle` outside a `#` comment.
-pub fn locate(text: &str, needle: &str) -> Option<u64> {
-    text.lines()
-        .position(|line| mentions(line.split('#').next().unwrap_or(""), needle))
-        .and_then(|index| u64::try_from(index + 1).ok())
-}
-
-/// Fills in the line of every item the inventory names a file but no line for,
-/// by searching that file in the checkout for the item's name.
-pub fn resolve_lines(inventory: &mut Inventory, checkout: &Path) {
-    let mut files: HashMap<String, Option<String>> = HashMap::new();
-    let mut resolve = |origin: &mut Origin, needle: &str| {
-        let Some(file) = origin.file.as_deref().filter(|_| origin.line.is_none()) else {
-            return;
-        };
-        let text = files
-            .entry(file.to_owned())
-            .or_insert_with(|| fs::read_to_string(checkout.join(file)).ok());
-        origin.line = text.as_deref().and_then(|text| locate(text, needle));
-    };
-    for app in &mut inventory.apps {
-        resolve(&mut app.origin, &app.name);
-    }
-    for agent in &mut inventory.agents {
-        resolve(&mut agent.origin, &agent.name);
-    }
-    for server in &mut inventory.mcp_servers {
-        resolve(&mut server.origin, &server.name);
-    }
-    for service in &mut inventory.services {
-        resolve(&mut service.origin, &service.label);
-    }
-}
-
-/// The link that opens the declaring file at its line in VS Code. `code
-/// --goto` would need VS Code's CLI on PATH, which the dotfiles leave out.
-pub fn editor_link(checkout: &Path, origin: &Origin) -> Option<String> {
-    let file = origin.file.as_deref()?;
-    let path = checkout.join(file);
-    let mut link = String::from("vscode://file");
-    for byte in path.to_string_lossy().bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
-            link.push(char::from(byte));
-        } else {
-            link.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    link.push_str(&format!(":{}", origin.line.unwrap_or(1)));
-    Some(link)
 }
 
 /// Apps and agents per source, most common first.

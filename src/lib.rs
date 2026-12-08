@@ -4,6 +4,7 @@ pub mod inventory;
 pub mod mac;
 pub mod map;
 pub mod menu;
+pub mod place;
 pub mod report;
 pub mod schedule;
 pub mod signals;
