@@ -11,8 +11,10 @@ version=$(cargo metadata --no-deps --format-version 1 --manifest-path "$root/Car
 
 cargo build --release --locked --manifest-path "$root/Cargo.toml"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/target/release/macbar" "$app/Contents/MacOS/macbar"
+# The MIT notice travels with every copy, so the bundle carries it.
+cp "$root/LICENSE" "$app/Contents/Resources/LICENSE"
 cp "$root/bundle/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
