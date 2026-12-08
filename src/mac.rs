@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use serde::de::DeserializeOwned;
 
 use crate::report::{DoctorRow, Status, Updates};
+
+const OUTPUT_GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subcommand {
@@ -88,17 +90,27 @@ impl Mac {
                 Err(err) => return Err(fail(format!("could not wait for it: {err}"))),
             }
         };
+        let closing = Instant::now() + OUTPUT_GRACE;
         while !(stdout.is_finished() && stderr.is_finished()) {
-            if Instant::now() >= deadline {
+            if Instant::now() >= closing {
+                // The pid of a reaped leader is not reused while its process
+                // group has members, so this reaches only what the command left
+                // running. https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html
+                abandon(child);
                 return Err(fail(format!(
-                    "output still open after {} s",
-                    self.timeout.as_secs()
+                    "output still open {} s after it exited",
+                    OUTPUT_GRACE.as_secs()
                 )));
             }
             thread::sleep(Duration::from_millis(100));
         }
-        let stdout = stdout.join().unwrap_or_default();
-        let stderr = stderr.join().unwrap_or_default();
+        let output = |reader: thread::JoinHandle<io::Result<Vec<u8>>>| match reader.join() {
+            Ok(Ok(bytes)) => Ok(bytes),
+            Ok(Err(err)) => Err(fail(format!("reading its output failed: {err}"))),
+            Err(_) => Err(fail("reading its output panicked".to_owned())),
+        };
+        let stdout = output(stdout)?;
+        let stderr = output(stderr)?;
         interpret(subcommand, status.code(), &stdout, &stderr)
     }
 }
@@ -128,15 +140,13 @@ pub fn interpret<T: DeserializeOwned>(
     }
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
+fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<io::Result<Vec<u8>>> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe
-            && let Err(err) = pipe.read_to_end(&mut bytes)
-        {
-            eprintln!("macbar: reading a mac command's output failed: {err}");
+        if let Some(mut pipe) = pipe {
+            pipe.read_to_end(&mut bytes)?;
         }
-        bytes
+        Ok(bytes)
     })
 }
 

@@ -1,6 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use macbar::mac::{Failure, Mac, Subcommand, interpret};
@@ -85,20 +86,32 @@ fn a_command_that_hangs_is_stopped_and_reported() {
 }
 
 #[test]
-fn output_held_open_by_a_process_left_behind_is_reported_by_the_deadline() {
+fn output_held_open_after_exit_is_reported_and_what_holds_it_is_stopped() {
     let fake = FakeMac::new(
         "held",
-        r#"sleep 5 &
+        r#"sleep 30 &
+echo "$!" > "$(dirname "$0")/held.pid"
 echo '{"prs":[],"commits_behind_main":0}'
 exit 0"#,
     );
     let started = Instant::now();
     let failure = fake
-        .mac(Duration::from_secs(1))
+        .mac(Duration::from_secs(10))
         .updates()
         .expect_err("output still open");
-    assert_eq!(failure.reason, "output still open after 1 s");
+    assert_eq!(failure.reason, "output still open 1 s after it exited");
     assert!(started.elapsed() < Duration::from_secs(4));
+    let held = fs::read_to_string(fake.dir.join("held.pid")).expect("pid");
+    let gone = (0..20).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        !Command::new("/bin/kill")
+            .args(["-0", held.trim()])
+            .stderr(Stdio::null())
+            .status()
+            .expect("kill")
+            .success()
+    });
+    assert!(gone, "sleep {} still runs", held.trim());
 }
 
 #[test]
