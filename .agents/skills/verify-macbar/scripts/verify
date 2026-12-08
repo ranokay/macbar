@@ -7,7 +7,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 scripts=$(cd "$(dirname "$0")" && pwd)
 state=${MACBAR_VERIFY_STATE:-$HOME/Library/Caches/macbar-verify}
-scenarios="clear todo problem unknown live"
+scenarios="clear todo problem unknown map live"
+map_scenes="status apps settings agents services search loading"
 
 str() {
 	X=$1 yq -n -o=json 'strenv(X)'
@@ -82,7 +83,8 @@ commands() {
 	reply '"ok": true, "commands": [
     {"name": "commands", "destructive": false, "description": "List these commands"},
     {"name": "doctor", "destructive": false, "description": "Report the macbar this skill started: pid, scenario, state, menu bar position, cua-driver permissions"},
-    {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|live] [--bundle]"},
+    {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|map|live] [--bundle]"},
+    {"name": "map", "destructive": false, "description": "Render the Map window headless from tests/fixtures/map, no desktop involved: map --out DIR [--scene status|apps|settings|agents|services|search|loading]... [--theme light|dark]"},
     {"name": "open-menu", "destructive": true, "description": "Click the menu bar item through cua-driver so its native menu opens"},
     {"name": "open-submenu", "destructive": true, "description": "Click the row of the open menu whose text contains LABEL so its submenu opens: open-submenu LABEL"},
     {"name": "screenshot", "destructive": false, "description": "With a menu open, capture its windows alone; with none, crop the menu bar around the item: screenshot --out FILE"},
@@ -259,6 +261,57 @@ menu_click() {
 	reply "\"ok\": true, \"command\": $(str "$name")"
 }
 
+# Headless renders of the Map window over tests/fixtures/map through Rune's
+# --snap: nothing opens on the desktop, so this never shows the user's windows.
+map() {
+	local out="" scenes="" themes="light dark" dry=false
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--out)
+			out=${2:?--out needs a directory}
+			shift 2
+			;;
+		--scene)
+			case " $map_scenes " in
+			*" ${2:-} "*) scenes="$scenes ${2}" ;;
+			*) refuse "unknown map scene ${2:-<none>}" "mise run verify:macbar -- map --out DIR --scene apps" ;;
+			esac
+			shift 2
+			;;
+		--theme)
+			case ${2:-} in
+			light | dark) themes=$2 ;;
+			*) refuse "unknown theme ${2:-<none>}" "mise run verify:macbar -- map --out DIR --theme dark" ;;
+			esac
+			shift 2
+			;;
+		--dry-run)
+			dry=true
+			shift
+			;;
+		*) refuse "unknown map argument $1" "mise run verify:macbar -- map --out DIR" ;;
+		esac
+	done
+	[ -n "$out" ] || refuse "map needs --out DIR" "mise run verify:macbar -- map --out \"\$(evidence path)\""
+	scenes=${scenes:-$map_scenes}
+	if [ "$dry" = true ]; then
+		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $(str "${scenes# }"), \"themes\": $(str "$themes")"
+		return
+	fi
+	cargo build --locked --manifest-path "$root/Cargo.toml" --example map >&2
+	mkdir -p "$out"
+	local scene theme file renders=""
+	for scene in $scenes; do
+		for theme in $themes; do
+			file=$out/map-$scene-$theme.png
+			"$root/target/debug/examples/map" --snap "$file" --scene "$scene" --theme "$theme" --size 1100x700 --settle >&2 ||
+				refuse "rendering $scene in $theme failed" "cargo run --example map -- --snap OUT.png --scene $scene --theme $theme"
+			renders="$renders${renders:+, }$(str "$file")"
+		done
+	done
+	reply "\"ok\": true, \"renders\": [$renders]"
+}
+
 stop() {
 	if [ "${1:-}" = --dry-run ]; then
 		reply '"ok": true, "dry_run": true, "command": "stop"'
@@ -279,6 +332,7 @@ case $command in
 commands) commands ;;
 doctor) doctor ;;
 launch) launch "$@" ;;
+map) map "$@" ;;
 open-menu | close-menu) menu_click "$command" "$@" ;;
 open-submenu) open_submenu "$@" ;;
 screenshot) screenshot "$@" ;;

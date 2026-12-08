@@ -215,7 +215,7 @@ fn the_check_line_says_how_long_ago_or_that_a_check_runs() {
 }
 
 #[test]
-fn terminal_actions_open_warp_tab_configs_and_the_map_waits_for_v0_2() {
+fn terminal_actions_open_warp_tab_configs_and_the_map_opens() {
     let menu = menu::build(&signals("clear"), now());
     for (label, name) in [
         ("Apply…", "apply"),
@@ -228,7 +228,7 @@ fn terminal_actions_open_warp_tab_configs_and_the_map_waits_for_v0_2() {
             Action::Open(format!("warp://tab_config/mac_{name}?new_window=true"))
         );
     }
-    assert_eq!(action(&menu, "Open Map…"), (&Action::OpenMap, false));
+    assert_eq!(action(&menu, "Open Map…"), (&Action::OpenMap, true));
     assert_eq!(action(&menu, "Check now"), (&Action::CheckNow, true));
     assert_eq!(action(&menu, "Quit"), (&Action::Quit, true));
 }

@@ -7,11 +7,13 @@ use std::time::{Duration, Instant, SystemTime};
 
 use macbar::icon;
 use macbar::mac::{Failure, Mac, Reading, Subcommand};
+use macbar::map;
 use macbar::menu::{self, Action, Entry};
 use macbar::report::{DoctorRow, Status, Updates};
 use macbar::schedule::{Due, Observation, Schedule};
 use macbar::signals::{Light, Signals};
-use rune::{App, AppHandle, AppSpec, Cx, El, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, el};
+use macbar::window::{self, Window};
+use rune::{App, AppHandle, AppSpec, Chrome, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use rune_notify::Notification;
 
 const TICK: Duration = Duration::from_secs(5);
@@ -39,10 +41,30 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let app = App::new(AppSpec::new("Macbar", (960.0, 640.0), init, view))
+    let app = App::new(AppSpec {
+        min_size: Some(window::MIN_SIZE),
+        on_key: Some(window::on_key),
+        ..AppSpec::new("Macbar", window::SIZE, blank, window::view)
+    });
+    let handle = app.handle();
+    let checkout = mac.checkout.clone();
+    let app = app
+        .init(move || {
+            let mut state = Window::new(checkout, open_link);
+            state.app = Some(handle);
+            state
+        })
         .args(Vec::<String>::new())
         .windowless()
-        .accessory();
+        .accessory()
+        // The traffic lights sit centred on the toolbar inside the framed pane.
+        .chrome(Chrome {
+            full_size_content: true,
+            traffic_lights: Some((16.0, 25.0)),
+            drag_regions: true,
+        })
+        .on_close(window::closed)
+        .on_quit_request_with_reason(window::quit_request);
     let signals: Shared<Signals> = Arc::default();
     let tray: Shared<Option<Tray>> = Arc::default();
     let (sender, receiver) = mpsc::channel();
@@ -58,6 +80,7 @@ fn main() -> ExitCode {
         let tray = Arc::clone(&tray);
         let app = app.handle();
         let sender = sender.clone();
+        let mac = mac.clone();
         move |event| match event {
             TrayEvent::MenuOpened => {
                 let entries = menu::build(&signals_of(&signals), SystemTime::now());
@@ -72,8 +95,9 @@ fn main() -> ExitCode {
                         eprintln!("macbar: the refresh thread has stopped");
                     }
                 }
+                Some(Action::OpenMap) => open_map(&app, &mac, &signals_of(&signals)),
                 Some(Action::Quit) => app.quit(),
-                Some(Action::OpenMap) | None => eprintln!("macbar: no action for menu item {id}"),
+                None => eprintln!("macbar: no action for menu item {id}"),
             },
             _ => {}
         }
@@ -122,10 +146,28 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Mac>, String> {
     }))
 }
 
-fn init() {}
+/// `AppSpec` needs a plain `init`; `App::init` replaces it with the real one.
+fn blank() -> Window {
+    Window::new(PathBuf::new(), open_link)
+}
 
-fn view(_: &(), _: &mut Cx<()>) -> El {
-    el()
+/// Shows the Map with a Dock icon while it is open, and reads the inventory
+/// again so it describes the generation that is running now.
+fn open_map(app: &AppHandle<Window>, mac: &Mac, signals: &Signals) {
+    app.set_dock_icon(true);
+    app.open();
+    let (status, doctor) = (signals.status.clone(), signals.doctor.clone());
+    app.update_if(move |window, _| window.set_signals(status, doctor));
+    let app = app.clone();
+    let mac = mac.clone();
+    thread::spawn(move || {
+        let inventory = mac.inventory().map(|mut inventory| {
+            map::resolve_lines(&mut inventory, &mac.checkout);
+            inventory
+        });
+        report(Subcommand::Inventory, &inventory);
+        app.update(move |window, _| window.set_inventory(inventory));
+    });
 }
 
 fn signals_of(signals: &Shared<Signals>) -> Signals {
@@ -139,7 +181,7 @@ fn refresh(
     mac: Mac,
     signals: Shared<Signals>,
     tray: Shared<Option<Tray>>,
-    app: AppHandle<()>,
+    app: AppHandle<Window>,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
 ) {
@@ -153,6 +195,10 @@ fn refresh(
                 running.local = false;
                 report(Subcommand::Status, &status);
                 report(Subcommand::Doctor, &doctor);
+                {
+                    let (status, doctor) = (Some(status.clone()), Some(doctor.clone()));
+                    app.update_if(move |window, _| window.set_signals(status, doctor));
+                }
                 let mut signals = signals.lock().unwrap_or_else(PoisonError::into_inner);
                 signals.status = Some(status);
                 signals.doctor = Some(doctor);
@@ -249,7 +295,12 @@ struct Shown {
     summary: String,
 }
 
-fn show(signals: &Signals, shown: &mut Shown, shared: &Shared<Option<Tray>>, app: &AppHandle<()>) {
+fn show(
+    signals: &Signals,
+    shown: &mut Shown,
+    shared: &Shared<Option<Tray>>,
+    app: &AppHandle<Window>,
+) {
     let light = signals.light();
     let summary = signals.summary();
     let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -277,7 +328,7 @@ fn show(signals: &Signals, shown: &mut Shown, shared: &Shared<Option<Tray>>, app
     };
 }
 
-fn log_position(shared: &Shared<Option<Tray>>, app: &AppHandle<()>) {
+fn log_position(shared: &Shared<Option<Tray>>, app: &AppHandle<Window>) {
     let shared = Arc::clone(shared);
     app.update_if(move |_, _| {
         let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -303,6 +354,10 @@ fn notify(signals: &Signals) {
     } else {
         eprintln!("macbar: the problem notification was not posted");
     }
+}
+
+fn open_link(url: &str) {
+    open(url.to_owned());
 }
 
 fn open(url: String) {

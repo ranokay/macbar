@@ -4,7 +4,11 @@ use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Status {
+    #[serde(default)]
+    pub generation: Option<String>,
     pub revision: Option<String>,
+    #[serde(default)]
+    pub revision_dirty: bool,
     pub commits_behind_head: Option<u64>,
     pub flake_lock_age_days: Option<u64>,
     pub dirty_files: u64,

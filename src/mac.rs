@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 
+use crate::inventory::{self, Inventory};
 use crate::report::{DoctorRow, Status, Updates};
 
 const OUTPUT_GRACE: Duration = Duration::from_secs(1);
@@ -16,6 +17,7 @@ pub enum Subcommand {
     Status,
     Doctor,
     Updates,
+    Inventory,
 }
 
 impl Subcommand {
@@ -24,6 +26,7 @@ impl Subcommand {
             Subcommand::Status => "status",
             Subcommand::Doctor => "doctor",
             Subcommand::Updates => "updates",
+            Subcommand::Inventory => "inventory",
         }
     }
 }
@@ -54,6 +57,21 @@ impl Mac {
 
     pub fn updates(&self) -> Reading<Updates> {
         self.read(Subcommand::Updates)
+    }
+
+    pub fn inventory(&self) -> Reading<Inventory> {
+        let inventory: Inventory = self.read(Subcommand::Inventory)?;
+        if inventory.version != inventory::VERSION {
+            return Err(Failure {
+                subcommand: Subcommand::Inventory,
+                reason: format!(
+                    "inventory version {}, macbar reads {}",
+                    inventory.version,
+                    inventory::VERSION
+                ),
+            });
+        }
+        Ok(inventory)
     }
 
     fn read<T: DeserializeOwned>(&self, subcommand: Subcommand) -> Reading<T> {

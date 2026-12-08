@@ -1,12 +1,12 @@
 # Actions
 
-The menu's actions: each update PR opens in the browser; Apply…, Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`; Open Map… is disabled until v0.2; Check now refreshes; Quit ends macbar.
+The menu's actions: each update PR opens in the browser; Apply…, Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`; Open Map… opens the Map window ([map.md](map.md)); Check now refreshes; Quit ends macbar.
 
 ## Sub-features
 
 - actions.pr: picking an update PR opens its URL with `open`.
 - actions.terminal: Apply…, Show diff… and Run doctor… open their Warp Tab Config.
-- actions.map: Open Map… is disabled.
+- actions.map: Open Map… opens the Map window with a Dock icon.
 - actions.quit: Quit ends the process and removes the item.
 
 ## How to get to it (user POV)
@@ -19,7 +19,7 @@ Preconditions: baseline; for actions.terminal, the dotfiles configuration declar
 
 - PR: `launch --scenario todo`, `open-menu`, then click the "#89 …" row with `cua-driver call click` in desktop scope at the row's position in the crop; the browser opens https://github.com/ranokay/dotfiles/pull/89.
 - Run doctor…: pick it the same way; Warp opens a new window running `mac doctor`.
-- Open Map…: the crop shows it greyed out.
+- Open Map…: the window is verified headless; see [map.md](map.md).
 - Quit: pick it; `doctor` then reports no running macbar and the item is gone from a fresh capture.
 
 ## Gotchas

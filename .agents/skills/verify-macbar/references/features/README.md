@@ -1,6 +1,6 @@
 # macbar verification map
 
-This directory is the maintained source for verifying what macbar's menu bar item shows and does. Read the index, then use the matching feature file as the recipe.
+This directory is the maintained source for verifying what macbar's menu bar item and Map window show and do. Read the index, then use the matching feature file as the recipe.
 
 ## Baseline preconditions
 
@@ -28,5 +28,6 @@ This directory is the maintained source for verifying what macbar's menu bar ite
 | icon | [icon.md](icon.md) | The four icon states |
 | menu | [menu.md](menu.md) | The signals the menu lists |
 | actions | [actions.md](actions.md) | Update PR links, terminal actions, Open Map…, Quit |
+| map | [map.md](map.md) | The Map window, rendered headless |
 | refresh | [refresh.md](refresh.md) | Check now and the checked line |
 | notification | [notification.md](notification.md) | The problem notification |
