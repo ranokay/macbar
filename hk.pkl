@@ -1,1 +1,80 @@
 amends "https://raw.githubusercontent.com/ranokay/factory/v0.7.0/profiles/apple/hk.pkl"
+
+// No Factory Profile covers Rust yet, so the cargo steps live here. They
+// check the whole crate, so they run on any Rust or Cargo change, not per file.
+local crateGlob = List("**/*.rs", "Cargo.toml", "Cargo.lock")
+local lockFile = """
+  version = 4
+
+  [[package]]
+  name = "fixture"
+  version = "0.1.0"
+
+  """
+local manifest = "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"
+
+steps {
+  ["lint"] {
+    steps {
+      ["cargo-fmt"] = new Step {
+        glob = crateGlob
+        check = "cargo fmt --all --check"
+        fix = "cargo fmt --all"
+        tests {
+          ["rejects unformatted Rust"] {
+            run = "check"
+            tmpdir = true
+            write {
+              ["Cargo.toml"] = manifest
+              ["Cargo.lock"] = lockFile
+              ["src/main.rs"] = "fn main(){let value=1;println!(\"{value}\");}\n"
+            }
+            files = List("src/main.rs")
+            expect { code = 1 }
+          }
+        }
+      }
+      ["cargo-clippy"] = new Step {
+        glob = crateGlob
+        check = "cargo clippy --all-targets --locked -- -D warnings"
+        tests {
+          ["rejects a clippy warning"] {
+            run = "check"
+            tmpdir = true
+            write {
+              ["Cargo.toml"] = manifest
+              ["Cargo.lock"] = lockFile
+              ["src/main.rs"] = "fn main() {\n    let values = vec![1];\n    println!(\"{}\", values.len() == 0);\n}\n"
+            }
+            files = List("src/main.rs")
+            expect {
+              code = 101
+              stderr = "len_zero"
+            }
+          }
+        }
+      }
+    }
+  }
+  ["tests"] {
+    steps {
+      ["cargo-test"] = new Step {
+        glob = crateGlob
+        check = "cargo test --all-targets --locked"
+        tests {
+          ["fails on a failing test"] {
+            run = "check"
+            tmpdir = true
+            write {
+              ["Cargo.toml"] = manifest
+              ["Cargo.lock"] = lockFile
+              ["src/lib.rs"] = "#[test]\nfn fails() {\n    assert_eq!(1, 2);\n}\n"
+            }
+            files = List("src/lib.rs")
+            expect { code = 101 }
+          }
+        }
+      }
+    }
+  }
+}

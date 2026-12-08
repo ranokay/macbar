@@ -6,6 +6,10 @@ include = [
   "git::https://github.com/ranokay/factory.git//profiles/apple/mise.toml?ref=v0.7.0",
 ]
 
+[tools]
+# Rune's own rust-toolchain.toml pins this release; Rune is untested on others.
+rust = { version = "1.99.1", components = "clippy,rustfmt" }
+
 [settings]
 experimental = true
 
@@ -25,3 +29,11 @@ else
   sh -c 'mise run check:lint && mise run check:security && mise run check:test'
 fi
 '''
+
+[tasks.dev]
+description = "Run macbar from the checkout"
+run = "cargo run"
+
+[tasks.build]
+description = "Build the release binary"
+run = "cargo build --release --locked"
