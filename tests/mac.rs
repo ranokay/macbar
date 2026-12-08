@@ -12,7 +12,7 @@ struct FakeMac {
 
 impl FakeMac {
     fn new(name: &str, script: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("macbar-mac-{name}-{}", std::process::id()));
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("mac-{name}"));
         if dir.exists() {
             fs::remove_dir_all(&dir).expect("clear scratch");
         }

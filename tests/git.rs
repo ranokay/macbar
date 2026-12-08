@@ -9,7 +9,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("macbar-git-{name}-{}", std::process::id()));
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("git-{name}"));
         if dir.exists() {
             fs::remove_dir_all(&dir).expect("clear scratch");
         }
