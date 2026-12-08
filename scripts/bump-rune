@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Moves the Rune pin to the head of Rune's dev branch, then runs `cargo update`.
+# Every Rune line in Cargo.toml moves to the new rev, the [patch.crates-io]
+# list is rebuilt from Rune's own at that rev (Cargo does not inherit a git
+# dependency's patches), and the Rust release follows Rune's
+# rust-toolchain.toml in mise.toml and Cargo.toml's rust-version.
+# Usage: scripts/bump-rune [rev]; the rev defaults to dev's head.
+# Prints "rune OLD -> NEW", or "rune already at REV". Under GitHub Actions it
+# also writes changed, old, new, short (new's first 12 characters) and
+# toolchain to $GITHUB_OUTPUT.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+url=https://github.com/anomalyco/rune
+manifest=$root/Cargo.toml
+mise_toml=$root/mise.toml
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fail() {
+	printf 'bump-rune: %s\n' "$1" >&2
+	exit 1
+}
+
+output() {
+	if [ -n "${GITHUB_OUTPUT:-}" ]; then
+		printf '%s=%s\n' "$1" "$2" >>"$GITHUB_OUTPUT"
+	fi
+}
+
+# The keys of a TOML file's [patch.crates-io] table, one per line.
+patch_keys() {
+	awk '/^\[/ { on = ($0 == "[patch.crates-io]"); next }
+		on && /^[A-Za-z0-9_-]+[[:space:]]*=/ { sub(/[[:space:]]*=.*/, ""); print }' "$1"
+}
+
+old=$(sed -n -E 's|^rune = \{ git = "'"$url"'", rev = "([0-9a-f]{40})" \}$|\1|p' "$manifest")
+[ -n "$old" ] || fail "Cargo.toml has no rune dependency pinned to a rev of $url"
+
+if [ $# -gt 0 ]; then
+	new=$1
+else
+	new=$(git ls-remote "$url" refs/heads/dev | cut -f1)
+fi
+[[ $new =~ ^[0-9a-f]{40}$ ]] || fail "not a full commit hash: ${new:-<empty>}"
+
+if [ "$new" = "$old" ]; then
+	printf 'rune already at %s\n' "$new"
+	output changed false
+	exit 0
+fi
+
+raw=https://raw.githubusercontent.com/anomalyco/rune/$new
+curl -fsSL -o "$work/Cargo.toml" "$raw/Cargo.toml" || fail "cannot read Rune's Cargo.toml at $new"
+curl -fsSL -o "$work/rust-toolchain.toml" "$raw/rust-toolchain.toml" ||
+	fail "cannot read Rune's rust-toolchain.toml at $new"
+
+toolchain=$(sed -n -E 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' "$work/rust-toolchain.toml")
+[ -n "$toolchain" ] || fail "Rune's rust-toolchain.toml at $new names no X.Y.Z channel"
+patch_keys "$work/Cargo.toml" >"$work/keys"
+[ -s "$work/keys" ] || fail "Rune's Cargo.toml at $new has no [patch.crates-io] entries"
+
+# The patch table must be the manifest's last, so everything after its header
+# can be rewritten.
+header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
+[ -n "$header" ] || fail "Cargo.toml has no [patch.crates-io] table"
+if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
+	fail "Cargo.toml has a table after [patch.crates-io]"
+fi
+
+{
+	head -n "$header" "$manifest" | sed -E \
+		-e 's|^(rune(-[a-z]+)? = \{ git = "'"$url"'", rev = )"'"$old"'"|\1"'"$new"'"|' \
+		-e 's|^rust-version = "[^"]*"$|rust-version = "'"${toolchain%.*}"'"|'
+	while read -r key; do
+		printf '%s = { git = "%s", rev = "%s" }\n' "$key" "$url" "$new"
+	done <"$work/keys"
+} >"$work/manifest"
+if grep -q "$old" "$work/manifest"; then
+	fail "Cargo.toml still names $old on a line this script does not rewrite"
+fi
+
+sed -E 's|^(rust = \{ version = )"[^"]*"|\1"'"$toolchain"'"|' "$mise_toml" >"$work/mise.toml"
+grep -q '^rust = { version = "'"$toolchain"'"' "$work/mise.toml" ||
+	fail "mise.toml has no rust = { version = ... } line to move"
+
+# From here a failure puts back all three files, so a half-made bump never
+# stays in the checkout.
+edited=("$manifest" "$mise_toml" "$root/Cargo.lock")
+for file in "${edited[@]}"; do
+	cp "$file" "$work/${file##*/}.orig"
+done
+restore() {
+	local status=$? file
+	if [ "$status" -ne 0 ]; then
+		for file in "${edited[@]}"; do
+			cp "$work/${file##*/}.orig" "$file"
+		done
+	fi
+	rm -rf "$work"
+}
+trap restore EXIT
+cp "$work/manifest" "$manifest"
+cp "$work/mise.toml" "$mise_toml"
+
+# Rune's toolchain, not whichever cargo is first on PATH: the resolver reads
+# rust-version, and the lock must match what the Gates build with.
+rustup toolchain install "$toolchain" --profile minimal >&2
+rustup run "$toolchain" cargo update --manifest-path "$manifest" >&2
+
+printf 'rune %s -> %s\n' "$old" "$new"
+output changed true
+output old "$old"
+output new "$new"
+output short "${new:0:12}"
+output toolchain "$toolchain"
