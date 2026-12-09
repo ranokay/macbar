@@ -1,0 +1,4 @@
+[
+  { "id": "apps", "status": "warn", "detail": "not declared: Found'er, Stray; declare a cask, or list or drop the app in modules/home/mac/manual-apps.nix", "items": ["Found'er", "Stray"] },
+  { "id": "login", "status": "warn", "detail": "enabled for apps that are gone: Kumo (/Users/me/Applications/Kumo.app), zed (/Applications/zed.app); remove them in System Settings → General → Login Items", "items": ["Raycast", "Kumo", "raycast", "zed", "Zed"] }
+]

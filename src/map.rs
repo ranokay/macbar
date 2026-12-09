@@ -138,11 +138,19 @@ pub fn items(
     status: Option<&Reading<Status>>,
     doctor: Option<&Reading<Vec<DoctorRow>>>,
 ) -> Vec<Item> {
+    let rows = match doctor {
+        Some(Ok(rows)) => rows.as_slice(),
+        _ => &[],
+    };
     let mut items = status_items(status, doctor);
+    items.extend(undeclared_items(rows));
     if let Some(inventory) = inventory {
         items.extend(app_items(inventory));
         items.extend(setting_items(inventory));
         items.extend(agent_items(inventory));
+    }
+    items.extend(login_items(rows));
+    if let Some(inventory) = inventory {
         items.extend(service_items(inventory));
     }
     if let Some(Ok(rows)) = doctor {
@@ -247,6 +255,7 @@ fn status_items(
                 id: "doctor".to_owned(),
                 status: Verdict::Unknown,
                 detail: failure.reason.clone(),
+                items: Vec::new(),
             });
             items.push(item);
         }
@@ -309,12 +318,86 @@ fn status_items(
                 id: "status".to_owned(),
                 status: Verdict::Unknown,
                 detail: failure.reason.clone(),
+                items: Vec::new(),
             });
             items.push(item);
         }
         None => items.push(fact("pending", "mac status", "not read yet".to_owned())),
     }
     items
+}
+
+/// The apps doctor found that nothing declares: no cask, App Store receipt,
+/// Apple bundle or `manual-apps.nix` entry. They lead the Apps section, since
+/// each one is drift to resolve.
+fn undeclared_items(rows: &[DoctorRow]) -> Vec<Item> {
+    let Some(row) = rows
+        .iter()
+        .find(|row| row.id == "apps" && row.status != Verdict::Ok)
+    else {
+        return Vec::new();
+    };
+    row.items
+        .iter()
+        .map(|name| {
+            let mut item = Item::new(
+                Section::Apps,
+                format!("undeclared:{name}"),
+                "Not declared",
+                name,
+            );
+            item.why = Some(
+                "No cask, App Store receipt, Apple bundle or manual-apps.nix entry accounts for it."
+                    .to_owned(),
+            );
+            item.finding = Some(row.clone());
+            item
+        })
+        .collect()
+}
+
+/// What macOS lets start at login or run in the background, as doctor's
+/// `login` row reports it: read, never declared.
+fn login_items(rows: &[DoctorRow]) -> Vec<Item> {
+    let Some(row) = rows.iter().find(|row| row.id == "login") else {
+        return Vec::new();
+    };
+    // Each name with its lowercased form, computed once for both the sort and
+    // the grouping.
+    let mut names: Vec<(String, &String)> = row
+        .items
+        .iter()
+        .map(|name| (name.to_lowercase(), name))
+        .collect();
+    names.sort();
+    // One item per name, whatever its case, titled by the first spelling in
+    // byte order. Every spelling stays a needle, since the row's detail can
+    // name any of them.
+    let mut spellings: Vec<(String, Vec<&String>)> = Vec::new();
+    for (lower, name) in names {
+        match spellings.last_mut() {
+            Some((last, group)) if *last == lower => group.push(name),
+            _ => spellings.push((lower, vec![name])),
+        }
+    }
+    spellings
+        .into_iter()
+        .map(|(_, group)| {
+            let name = group[0];
+            let mut item = Item::new(
+                Section::Services,
+                format!("login:{name}"),
+                "Starts at login or in the background",
+                name.as_str(),
+            );
+            item.why = Some("Allowed in System Settings → General → Login Items.".to_owned());
+            item.needles = group
+                .into_iter()
+                .map(|spelling| ("login", spelling.clone()))
+                .collect();
+            item
+        })
+        .collect()
 }
 
 fn app_items(inventory: &Inventory) -> Vec<Item> {
