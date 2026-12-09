@@ -111,14 +111,19 @@ edited=("$manifest" "$mise_toml" "$root/Cargo.lock")
 for file in "${edited[@]}"; do
 	cp "$file" "$work/${file##*/}.orig"
 done
+# Every file gets its attempt even when one fails, and a failure keeps the
+# copies so nothing is lost.
 restore() {
-	local status=$? file
+	local status=$? file kept=false
 	if [ "$status" -ne 0 ]; then
 		for file in "${edited[@]}"; do
-			cp "$work/${file##*/}.orig" "$file"
+			if ! cp "$work/${file##*/}.orig" "$file"; then
+				printf 'bump-rune: could not put back %s; its original is in %s\n' "$file" "$work" >&2
+				kept=true
+			fi
 		done
 	fi
-	rm -rf "$work"
+	[ "$kept" = true ] || rm -rf "$work"
 }
 trap restore EXIT
 cp "$work/manifest" "$manifest"
