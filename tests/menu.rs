@@ -162,6 +162,46 @@ fn commits_not_applied_and_a_passing_update_pr_are_something_to_do() {
 }
 
 #[test]
+fn a_setting_waiting_for_a_login_says_to_log_out() {
+    let mut signals = signals_clear();
+    let Some(Ok(rows)) = signals.doctor.as_mut() else {
+        panic!("the clear fixture reads doctor");
+    };
+    rows.push(
+        serde_json::from_str(
+            r#"{ "id": "session", "status": "warn", "detail": "log out and back in to finish: NSGlobalDomain KeyRepeat (mac apply changed them this session)" }"#,
+        )
+        .expect("session row"),
+    );
+    assert_eq!(signals.summary(), "Something to do: log out to finish");
+    let labels = labels(&menu::build(&signals, now()));
+    let at = labels
+        .iter()
+        .position(|label| label == "warn session")
+        .expect("the session row");
+    assert!(
+        labels[at + 1].starts_with("  log out and back in to finish:"),
+        "its detail follows: {:?}",
+        labels[at + 1]
+    );
+    rows_with_other_warning(&mut signals);
+    assert_eq!(
+        signals.summary(),
+        "Something to do: log out to finish, 1 doctor warning"
+    );
+}
+
+fn rows_with_other_warning(signals: &mut Signals) {
+    let Some(Ok(rows)) = signals.doctor.as_mut() else {
+        panic!("the clear fixture reads doctor");
+    };
+    rows.push(
+        serde_json::from_str(r#"{ "id": "taps", "status": "warn", "detail": "drift" }"#)
+            .expect("taps row"),
+    );
+}
+
+#[test]
 fn a_doctor_failure_is_a_problem_and_low_disk_alone_is_not() {
     let signals = signals("problem");
     // 12 GiB free is doctor's call (its disk row), not macbar's.

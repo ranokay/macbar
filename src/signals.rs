@@ -113,10 +113,15 @@ impl Signals {
 
     fn things_to_do(&self) -> Vec<String> {
         let mut reasons = Vec::new();
+        // Settings `mac apply` changed that macOS reads only at login: doctor's
+        // session row, named, since only a logout clears it.
+        let mut warnings = self.rows(Verdict::Warn);
+        if warnings.remove("session") {
+            reasons.push("log out to finish".to_owned());
+        }
         // Drift and clutter that `mac apply` or `mac clean` fixes.
-        let warnings = self.rows(Verdict::Warn).len();
-        if warnings > 0 {
-            reasons.push(count(warnings, "doctor warning", "doctor warnings"));
+        if !warnings.is_empty() {
+            reasons.push(count(warnings.len(), "doctor warning", "doctor warnings"));
         }
         if let Some(Ok(status)) = &self.status
             && let Some(behind) = status.commits_behind_head.filter(|n| *n > 0)
