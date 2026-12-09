@@ -29,9 +29,9 @@ output() {
 }
 
 # The keys of a TOML file's [patch.crates-io] table, one per line. Every
-# entry must be a one-line `key = { ... }`: a dotted key, a sub-table or a
-# multi-line entry would be lost in the rebuild, so any other line inside the
-# table, and a second header, fail instead.
+# entry must be a one-line `key = { ... }` with a bare key: a quoted or dotted
+# key, a sub-table or a multi-line entry would be lost in the rebuild, so any
+# other line inside the table, and a second header, fail instead.
 patch_keys() {
 	awk -v file="$2" '
 		/^\[patch\.crates-io\./ { bad = bad "\n  " $0; next }
@@ -52,6 +52,7 @@ if [ $# -gt 0 ]; then
 	new=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
 else
 	new=$(git ls-remote "$url" refs/heads/dev | cut -f1)
+	[ -n "$new" ] || fail "$url has no dev branch"
 fi
 [[ $new =~ ^[0-9a-f]{40}$ ]] || fail "not a full commit hash: ${new:-<empty>}"
 
@@ -63,6 +64,7 @@ fi
 
 # Checked once there is a bump to make, before Rune's manifests are downloaded.
 [ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
+command -v rustup >/dev/null || fail "rustup is missing; it installs Rune's Rust release (https://rustup.rs)"
 # The patch table must be the manifest's last, so everything after its header
 # can be rewritten. Cargo reads [patch] only as a top-level table.
 header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
@@ -73,8 +75,11 @@ if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
 fi
 
 raw=https://raw.githubusercontent.com/anomalyco/rune/$new
-curl -fsSL -o "$work/Cargo.toml" "$raw/Cargo.toml" || fail "cannot read Rune's Cargo.toml at $new"
-curl -fsSL -o "$work/rust-toolchain.toml" "$raw/rust-toolchain.toml" ||
+fetch() {
+	curl -fsSL --retry 3 --retry-all-errors --max-time 60 -o "$work/$1" "$raw/$1"
+}
+fetch Cargo.toml || fail "cannot read Rune's Cargo.toml at $new"
+fetch rust-toolchain.toml ||
 	fail "cannot read Rune's rust-toolchain.toml at $new"
 
 toolchain=$(sed -n -E 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' "$work/rust-toolchain.toml")
@@ -88,10 +93,17 @@ compared=0
 extra=$(grep -v -x -F -f "$work/keys" "$work/ours") || compared=$?
 [ "$compared" -le 1 ] || fail "cannot compare Cargo.toml's patches with Rune's"
 [ -z "$extra" ] || fail "Cargo.toml patches $(printf '%s' "$extra" | paste -sd ' ' -), which Rune at $new does not; move it by hand"
+# A shared key pinned anywhere but Rune at the old rev is macbar's own choice,
+# which the rebuild would overwrite.
+own=$(awk -v url="$url" -v rev="$old" -v start="$header" '
+	NR <= start || /^[[:space:]]*(#|$)/ { next }
+	{ line = $0; sub(/[[:space:]]*#.*$/, "", line); key = line; sub(/[[:space:]]*=.*/, "", key) }
+	line != key " = { git = \"" url "\", rev = \"" rev "\" }" { print "  " $0 }' "$manifest")
+[ -z "$own" ] || fail "$(printf 'Cargo.toml patches these other than to Rune at %s; move them by hand:\n%s' "$old" "$own")"
 
 {
 	head -n "$header" "$manifest" | sed -E \
-		-e 's|^(rune(-[a-z]+)? = \{ git = "'"$url"'", rev = )"'"$old"'"|\1"'"$new"'"|' \
+		-e 's|^(rune[-_a-z0-9]* = \{ git = "'"$url"'", rev = )"'"$old"'"|\1"'"$new"'"|' \
 		-e 's|^rust-version = "[^"]*"$|rust-version = "'"${toolchain%.*}"'"|'
 	while read -r key; do
 		printf '%s = { git = "%s", rev = "%s" }\n' "$key" "$url" "$new"
@@ -135,8 +147,9 @@ rustup toolchain install "$toolchain" --profile minimal >&2
 rustup run "$toolchain" cargo update --manifest-path "$manifest" >&2
 
 printf 'rune %s -> %s\n' "$old" "$new"
-output changed true
 output old "$old"
 output new "$new"
 output short "${new:0:12}"
 output toolchain "$toolchain"
+# Last, so a PR is opened only once every value it uses is written.
+output changed true

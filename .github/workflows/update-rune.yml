@@ -46,7 +46,8 @@ jobs:
           exit "$status"
       # A one-hour installation token, limited to what opening the PR needs.
       # Minting it here also fails early when the App is not installed.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - name: Mint the update App's token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
           client-id: ${{ vars.UPDATE_APP_CLIENT_ID }}
@@ -57,7 +58,8 @@ jobs:
         id: bump
         run: scripts/bump-rune
       # Rune has not moved since the open PR, if any: leave it as it is.
-      - if: steps.bump.outputs.changed == 'true'
+      - name: Open or update the Rune PR
+        if: steps.bump.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.app-token.outputs.token }}
