@@ -77,3 +77,44 @@ fn dash(p: (f32, f32)) -> f32 {
     };
     cover(outside * arc)
 }
+
+/// The app icon at `size` pixels square, as RGBA: the all-clear ring and
+/// check in white on a rounded square, on Apple's icon grid (the shape fills
+/// 824 of 1024 points, centred). Finder, the Dock while the Map is open, and
+/// notifications show it.
+pub fn app_icon(size: u32) -> Vec<u8> {
+    const TOP: [f32; 3] = [52.0, 120.0, 98.0];
+    const BOTTOM: [f32; 3] = [22.0, 62.0, 52.0];
+    let scale = size as f32 / 1024.0;
+    let half = 412.0 * scale;
+    let corner = 185.0 * scale;
+    // The glyph's 44-pixel geometry, grown to fill most of the shape.
+    let glyph = 15.0 * scale;
+    let center = (size as f32 - 1.0) * 0.5;
+    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        let t = y as f32 / size as f32;
+        let background: Vec<f32> = TOP
+            .iter()
+            .zip(BOTTOM)
+            .map(|(top, bottom)| top + (bottom - top) * t)
+            .collect();
+        for x in 0..size {
+            let p = (x as f32 - center, y as f32 - center);
+            let shape = cover(rounded_square(p, half, corner));
+            let g = (p.0 / glyph, p.1 / glyph);
+            let mark = cover(ring(g).min(check(g)) * glyph);
+            for channel in &background {
+                let value = channel + (255.0 - channel) * mark;
+                rgba.push(value.round() as u8);
+            }
+            rgba.push((shape * 255.0).round() as u8);
+        }
+    }
+    rgba
+}
+
+fn rounded_square(p: (f32, f32), half: f32, corner: f32) -> f32 {
+    let (qx, qy) = (p.0.abs() - half + corner, p.1.abs() - half + corner);
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner
+}

@@ -37,6 +37,10 @@ pub enum Verdict {
 pub struct Updates {
     pub prs: Vec<UpdatePr>,
     pub commits_behind_main: Option<u64>,
+    /// Commits on GitHub's main that the dotfiles checkout lacks; `None` from
+    /// an older `mac updates` or when GitHub can't compare.
+    #[serde(default)]
+    pub checkout_behind_main: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

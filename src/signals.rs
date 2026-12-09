@@ -1,9 +1,8 @@
+use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 use crate::mac::{Failure, Reading};
 use crate::report::{Checks, DoctorRow, Status, Updates, Verdict};
-
-pub const LOW_DISK_GIB: f64 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Light {
@@ -74,6 +73,14 @@ impl Signals {
         }
     }
 
+    /// Commits the checkout lacks from GitHub's main, when known.
+    pub fn checkout_behind(&self) -> Option<u64> {
+        match &self.updates {
+            Some(Ok(updates)) => updates.checkout_behind_main,
+            _ => None,
+        }
+    }
+
     pub fn failures(&self) -> Vec<&Failure> {
         let status = self.status.as_ref().and_then(|r| r.as_ref().err());
         let doctor = self.doctor.as_ref().and_then(|r| r.as_ref().err());
@@ -81,26 +88,36 @@ impl Signals {
         [status, doctor, updates].into_iter().flatten().collect()
     }
 
-    fn problems(&self) -> Vec<String> {
-        let mut reasons = Vec::new();
-        let broken = self
-            .findings()
+    /// The doctor rows that fail: breakage, which doctor grades `fail`. Low
+    /// disk is one of them, so macbar keeps no threshold of its own.
+    pub fn failing(&self) -> BTreeSet<String> {
+        self.rows(Verdict::Fail)
+    }
+
+    fn rows(&self, verdict: Verdict) -> BTreeSet<String> {
+        self.findings()
             .iter()
-            .filter(|row| matches!(row.status, Verdict::Warn | Verdict::Fail))
-            .count();
-        if broken > 0 {
-            reasons.push(count(broken, "doctor finding", "doctor findings"));
+            .filter(|row| row.status == verdict)
+            .map(|row| row.id.clone())
+            .collect()
+    }
+
+    fn problems(&self) -> Vec<String> {
+        let failing = self.failing().len();
+        if failing > 0 {
+            vec![count(failing, "doctor failure", "doctor failures")]
+        } else {
+            Vec::new()
         }
-        if let Some(Ok(status)) = &self.status
-            && status.free_gib < LOW_DISK_GIB
-        {
-            reasons.push(format!("{} GiB free", status.free_gib));
-        }
-        reasons
     }
 
     fn things_to_do(&self) -> Vec<String> {
         let mut reasons = Vec::new();
+        // Drift and clutter that `mac apply` or `mac clean` fixes.
+        let warnings = self.rows(Verdict::Warn).len();
+        if warnings > 0 {
+            reasons.push(count(warnings, "doctor warning", "doctor warnings"));
+        }
         if let Some(Ok(status)) = &self.status
             && let Some(behind) = status.commits_behind_head.filter(|n| *n > 0)
         {
@@ -110,6 +127,12 @@ impl Signals {
             ));
         }
         if let Some(Ok(updates)) = &self.updates {
+            if let Some(behind) = updates.checkout_behind_main.filter(|n| *n > 0) {
+                reasons.push(format!(
+                    "checkout {} behind GitHub",
+                    count(behind as usize, "commit", "commits")
+                ));
+            }
             if let Some(behind) = updates.commits_behind_main.filter(|n| *n > 0) {
                 reasons.push(format!(
                     "{} on main not applied",
@@ -164,4 +187,11 @@ impl Signals {
 
 pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The rows failing now that were not failing at the last reading, in name
+/// order: each new breakage notifies once, and a row that recovers and fails
+/// again notifies again.
+pub fn newly_failing(before: &BTreeSet<String>, now: &BTreeSet<String>) -> Vec<String> {
+    now.difference(before).cloned().collect()
 }

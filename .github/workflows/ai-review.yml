@@ -22,6 +22,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Review
-        uses: ranokay/factory/.github/actions/ocr-review@v0.5.0 # nosemgrep -- Factory release tags are bumped by Renovate
+        uses: ranokay/factory/.github/actions/ocr-review@f706e3a20dffc9b2f02e77514f4673c229fe8c05 # v0.5.0
         with:
           opencode_zen_api_key: ${{ secrets.OPENCODE_ZEN_API_KEY }}

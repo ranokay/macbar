@@ -8,6 +8,8 @@
 	<string>Macbar</string>
 	<key>CFBundleExecutable</key>
 	<string>macbar</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.ranokay.macbar</string>
 	<key>CFBundleInfoDictionaryVersion</key>

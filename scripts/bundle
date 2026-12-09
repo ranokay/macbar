@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds target/bundle/Macbar.app from the release binary and signs it ad hoc.
+# Builds target/bundle/Macbar.app from the release binary, with its icon, and
+# signs it ad hoc.
 # Usage: scripts/bundle [output directory]
 set -euo pipefail
 
@@ -16,6 +17,11 @@ cp "$root/target/release/macbar" "$app/Contents/MacOS/macbar"
 # The MIT notice travels with every copy, so the bundle carries it.
 cp "$root/LICENSE" "$app/Contents/Resources/LICENSE"
 cp "$root/bundle/Info.plist" "$app/Contents/Info.plist"
+# The icon is drawn from code (examples/app_icon.rs), never checked in.
+iconset=$(mktemp -d)/AppIcon.iconset
+cargo run --release --locked --quiet --manifest-path "$root/Cargo.toml" --example app_icon -- "$iconset" >&2
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+rm -rf "$(dirname "$iconset")"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >&2

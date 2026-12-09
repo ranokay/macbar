@@ -18,8 +18,8 @@ Clicking the item opens a native menu that lists, top to bottom: the state, comm
 
 Preconditions: baseline.
 
-- Something to do: `launch --scenario todo`, `open-menu`, `screenshot --out <dir>/menu-todo.png`; the first line reads "Something to do", HEAD and main lack 2 and 4 commits, and PRs #89 (passing) and #90 (pending) are listed. `doctor`'s `state` has the full summary.
-- Problem: `launch --scenario problem`, `open-menu`, `open-submenu "warn taps"`, `screenshot`; "Doctor: 1 finding" with the taps detail wrapped over four lines, and "Disk: 12 GiB free".
+- Something to do: `launch --scenario todo`, `open-menu`, `screenshot --out <dir>/menu-todo.png`; the first line reads "Something to do", HEAD and main lack 2 and 4 commits, the checkout is 1 commit behind GitHub, and PRs #89 (passing) and #90 (pending) are listed. `doctor`'s `state` has the full summary.
+- Problem: `launch --scenario problem`, `open-menu`, `open-submenu "warn taps"`, `screenshot`; "Doctor: 2 findings" with `fail nix-daemon` first and the taps detail wrapped over four lines, and "Disk: 12 GiB free".
 - Can't tell: `launch --scenario unknown`, `open-menu`, `screenshot`; "Update PRs: can't tell (exit 2: mac updates: gh is not signed in)".
 - Close with `close-menu`, then `stop`.
 

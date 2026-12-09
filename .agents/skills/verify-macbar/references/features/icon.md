@@ -4,8 +4,8 @@ The item's icon shows one of four states: a red disc with an exclamation mark fo
 
 ## Sub-features
 
-- icon.problem: a doctor `warn` or `fail`, or under 20 GiB free.
-- icon.todo: commits not applied from HEAD or main, or a passing update PR.
+- icon.problem: a doctor `fail` (breakage, including doctor's own low-disk row); macbar keeps no disk threshold of its own.
+- icon.todo: a doctor `warn` (drift or clutter), commits not applied from HEAD or main, a checkout behind GitHub, or a passing update PR.
 - icon.unknown: a `mac` command fails, the checkout is missing, or a doctor row is `unknown`.
 - icon.clear: none of the above.
 

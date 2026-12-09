@@ -1,10 +1,11 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use macbar::mac::{Subcommand, interpret};
-use macbar::menu::{self, Action, Entry, terminal_action};
-use macbar::signals::{Light, Signals};
+use macbar::menu::{self, Action, Entry, terminal_action, terminal_command};
+use macbar::signals::{Light, Signals, newly_failing};
 
 fn fixture(scenario: &str, subcommand: Subcommand) -> (Option<i32>, Vec<u8>, Vec<u8>) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -34,6 +35,10 @@ fn signals(scenario: &str) -> Signals {
         checked_at: Some(now() - Duration::from_secs(5 * 60)),
         checking: false,
     }
+}
+
+fn signals_clear() -> Signals {
+    signals("clear")
 }
 
 fn now() -> SystemTime {
@@ -95,6 +100,7 @@ fn all_clear_menu_lists_every_signal() {
             "—",
             "Not applied from HEAD: none",
             "Not applied from main: none",
+            "Checkout behind GitHub: none",
             "—",
             "Update PRs: none open",
             "—",
@@ -110,6 +116,7 @@ fn all_clear_menu_lists_every_signal() {
             "  opencode 2.4.5",
             "—",
             "Apply…",
+            "Pull and apply…",
             "Show diff…",
             "Run doctor…",
             "Open Map…",
@@ -126,13 +133,22 @@ fn commits_not_applied_and_a_passing_update_pr_are_something_to_do() {
     let signals = signals("todo");
     assert_eq!(
         signals.summary(),
-        "Something to do: 2 commits on HEAD not applied, 4 commits on main not applied, 1 update PR passing"
+        "Something to do: 1 doctor warning, 2 commits on HEAD not applied, checkout 1 commit behind GitHub, 4 commits on main not applied, 1 update PR passing"
     );
     let menu = menu::build(&signals, now());
     let labels = labels(&menu);
     assert_eq!(labels[0], "Something to do");
     assert!(labels.contains(&"Not applied from HEAD: 2 commits".to_owned()));
     assert!(labels.contains(&"Not applied from main: 4 commits".to_owned()));
+    assert!(labels.contains(&"Checkout behind GitHub: 1 commit".to_owned()));
+    let (pull, enabled) = action(&menu, "Pull and apply…");
+    assert_eq!(pull, &terminal_action("pull"));
+    assert!(
+        enabled,
+        "the checkout is behind, so Pull and apply… is offered"
+    );
+    let (_, enabled) = action(&menu::build(&signals_clear(), now()), "Pull and apply…");
+    assert!(!enabled, "a checkout level with GitHub has nothing to pull");
     let (pr, enabled) = action(
         &menu,
         "#89 Update llm-agents and the pinned mise, hk and Periphery Pro… — passing",
@@ -146,25 +162,59 @@ fn commits_not_applied_and_a_passing_update_pr_are_something_to_do() {
 }
 
 #[test]
-fn a_doctor_warning_or_low_disk_is_a_problem_before_anything_to_do() {
+fn a_doctor_failure_is_a_problem_and_low_disk_alone_is_not() {
     let signals = signals("problem");
-    assert_eq!(signals.summary(), "Problem: 1 doctor finding, 12 GiB free");
+    // 12 GiB free is doctor's call (its disk row), not macbar's.
+    assert_eq!(signals.summary(), "Problem: 1 doctor failure");
     let labels = labels(&menu::build(&signals, now()));
     assert_eq!(labels[0], "Problem");
     let at = labels
         .iter()
-        .position(|label| label == "Doctor: 1 finding")
+        .position(|label| label == "Doctor: 2 findings")
         .expect("findings header");
     assert_eq!(
-        labels[at + 1..at + 5],
+        labels[at + 1..at + 4],
         [
+            "fail nix-daemon",
+            "  the Nix daemon is not running",
             "warn taps",
-            "  /opt/homebrew/Library/Taps links to",
-            "  /nix/store/0f1x4ccbq9yrv3jxbpfrcqzv5s0x9n6c-taps instead of the store",
-            "  path the setup script names, so brew may read taps that the",
         ]
     );
     assert!(labels.contains(&"Disk: 12 GiB free".to_owned()));
+}
+
+#[test]
+fn each_new_failure_notifies_once() {
+    let set = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| (*id).to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(signals("problem").failing(), set(&["nix-daemon"]));
+    assert_eq!(
+        newly_failing(&set(&[]), &set(&["nix", "disk"])),
+        ["disk", "nix"]
+    );
+    assert!(newly_failing(&set(&["nix"]), &set(&["nix"])).is_empty());
+    assert_eq!(newly_failing(&set(&["nix"]), &set(&["nix", "rc"])), ["rc"]);
+    // A row that recovered and fails again is new again.
+    assert_eq!(newly_failing(&set(&[]), &set(&["nix"])), ["nix"]);
+}
+
+#[test]
+fn a_terminal_action_names_its_command() {
+    let Action::Open(url) = terminal_action("doctor") else {
+        panic!("a terminal action opens a URL");
+    };
+    assert_eq!(terminal_command(&url).as_deref(), Some("mac doctor"));
+    let Action::Open(url) = terminal_action("pull") else {
+        panic!("a terminal action opens a URL");
+    };
+    assert_eq!(terminal_command(&url).as_deref(), Some("mac apply --pull"));
+    assert_eq!(
+        terminal_command("https://github.com/ranokay/dotfiles/pull/89"),
+        None
+    );
 }
 
 #[test]
