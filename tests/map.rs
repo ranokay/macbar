@@ -145,7 +145,7 @@ fn undeclared_apps_lead_the_apps_section_and_login_items_join_services() {
         .collect();
     assert_eq!(
         login,
-        ["Kumo", "Raycast"],
+        ["Kumo", "Raycast", "Zed"],
         "sorted, once each whatever the case"
     );
     assert_eq!(
@@ -158,9 +158,17 @@ fn undeclared_apps_lead_the_apps_section_and_login_items_join_services() {
     );
     assert_eq!(item(&items, "login:Raycast").finding, None);
     assert_eq!(
+        item(&items, "login:Zed")
+            .finding
+            .as_ref()
+            .map(|row| row.id.as_str()),
+        Some("login"),
+        "the detail names the other spelling"
+    );
+    assert_eq!(
         map::visible(&items, Section::Services, "kumo").len(),
-        2,
-        "the item and the doctor row"
+        3,
+        "the two items whose finding names Kumo, and the doctor row"
     );
 }
 

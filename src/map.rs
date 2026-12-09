@@ -363,12 +363,21 @@ fn login_items(rows: &[DoctorRow]) -> Vec<Item> {
         return Vec::new();
     };
     let mut names: Vec<&String> = row.items.iter().collect();
-    names.sort_by_cached_key(|name| name.to_lowercase());
-    // One item per name, whatever its case: the list sorts without it.
-    names.dedup_by_key(|name| name.to_lowercase());
-    names
+    names.sort_by_cached_key(|name| (name.to_lowercase(), (*name).clone()));
+    // One item per name, whatever its case, titled by the first spelling in
+    // byte order. Every spelling stays a needle, since the row's detail can
+    // name any of them.
+    let mut spellings: Vec<Vec<&String>> = Vec::new();
+    for name in names {
+        match spellings.last_mut() {
+            Some(group) if group[0].to_lowercase() == name.to_lowercase() => group.push(name),
+            _ => spellings.push(vec![name]),
+        }
+    }
+    spellings
         .into_iter()
-        .map(|name| {
+        .map(|group| {
+            let name = group[0];
             let mut item = Item::new(
                 Section::Services,
                 format!("login:{name}"),
@@ -376,7 +385,10 @@ fn login_items(rows: &[DoctorRow]) -> Vec<Item> {
                 name.as_str(),
             );
             item.why = Some("Allowed in System Settings → General → Login Items.".to_owned());
-            item.needles = vec![("login", name.clone())];
+            item.needles = group
+                .into_iter()
+                .map(|spelling| ("login", spelling.clone()))
+                .collect();
             item
         })
         .collect()
