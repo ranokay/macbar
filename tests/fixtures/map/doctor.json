@@ -1,0 +1,10 @@
+[
+  { "id": "expected", "status": "ok", "detail": "expectations at ~/.config/mac/expected.json are complete, version 1" },
+  { "id": "path", "status": "ok", "detail": "no command has a second non-Nix owner" },
+  { "id": "brew", "status": "warn", "detail": "0 formula leaf(s); missing casks: zed" },
+  { "id": "mas", "status": "warn", "detail": "missing: Blackmagic Disk Speed Test (425264550); run mac apply" },
+  { "id": "defaults", "status": "warn", "detail": "1 of 84 drifted: com.apple.dock.tilesize=64 (want 48)" },
+  { "id": "launchd", "status": "warn", "detail": "1 undeclared job(s): com.example.updater" },
+  { "id": "disk", "status": "ok", "detail": "112 GiB free, /nix 21.5G, agent caches 840 MiB" },
+  { "id": "spotlight", "status": "ok", "detail": "/nix and ~/Developer are excluded" }
+]

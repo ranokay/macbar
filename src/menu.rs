@@ -73,11 +73,7 @@ pub fn build(signals: &Signals, now: SystemTime) -> Vec<Entry> {
         action(terminal_action("apply"), "Apply…"),
         action(terminal_action("diff"), "Show diff…"),
         action(terminal_action("doctor"), "Run doctor…"),
-        Entry::Action {
-            action: Action::OpenMap,
-            label: "Open Map…".to_owned(),
-            enabled: false,
-        },
+        action(Action::OpenMap, "Open Map…"),
         Entry::Separator,
         Entry::Info(checked(signals, now)),
         action(Action::CheckNow, "Check now"),

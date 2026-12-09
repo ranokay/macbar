@@ -7,10 +7,15 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 scripts=$(cd "$(dirname "$0")" && pwd)
 state=${MACBAR_VERIFY_STATE:-$HOME/Library/Caches/macbar-verify}
-scenarios="clear todo problem unknown live"
+scenarios="clear todo problem unknown map live"
 
 str() {
 	X=$1 yq -n -o=json 'strenv(X)'
+}
+
+# A JSON array of the space-separated words in $1, without empty ones.
+words() {
+	X=$1 yq -n -o=json -I=0 'strenv(X) | split(" ") | map(select(. != ""))'
 }
 
 reply() {
@@ -82,7 +87,8 @@ commands() {
 	reply '"ok": true, "commands": [
     {"name": "commands", "destructive": false, "description": "List these commands"},
     {"name": "doctor", "destructive": false, "description": "Report the macbar this skill started: pid, scenario, state, menu bar position, cua-driver permissions"},
-    {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|live] [--bundle]"},
+    {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|map|live] [--bundle]"},
+    {"name": "map", "destructive": false, "description": "Render the Map window headless from tests/fixtures/map, no desktop involved: map --out DIR [--scene NAME]... [--theme light|dark]..."},
     {"name": "open-menu", "destructive": true, "description": "Click the menu bar item through cua-driver so its native menu opens"},
     {"name": "open-submenu", "destructive": true, "description": "Click the row of the open menu whose text contains LABEL so its submenu opens: open-submenu LABEL"},
     {"name": "screenshot", "destructive": false, "description": "With a menu open, capture its windows alone; with none, crop the menu bar around the item: screenshot --out FILE"},
@@ -216,11 +222,13 @@ open_submenu() {
 		esac
 		shift
 	done
+	# A dry run checks the same arguments as the real one, so it never reports
+	# ok for a command line the real run refuses.
+	[ -n "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agent versions'"
 	if [ "$dry" = true ]; then
 		reply "\"ok\": true, \"dry_run\": true, \"command\": \"open-submenu\", \"label\": $(str "$label")"
 		return
 	fi
-	[ -n "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agent versions'"
 	running_pid >/dev/null || refuse "no macbar started by this skill is running" "mise run verify:macbar -- launch --scenario todo"
 	local windows
 	windows=$(menus)
@@ -259,6 +267,75 @@ menu_click() {
 	reply "\"ok\": true, \"command\": $(str "$name")"
 }
 
+# Headless renders of the Map window over tests/fixtures/map through Rune's
+# --snap: nothing opens on the desktop, so this never shows the user's windows.
+# The scenes are the example's own (`--list-scenes`), so this never lists them.
+map() {
+	local out="" scenes="" themes="" dry=false
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--out)
+			out=${2:?--out needs a directory}
+			shift 2
+			;;
+		--scene)
+			# A scene name is lowercase letters, digits and hyphens, as --list-scenes
+			# prints them, so nothing that reaches the unquoted loops below can split,
+			# glob or be an option.
+			case ${2:-} in
+			"" | -* | *[![:lower:][:digit:]-]*) refuse "--scene needs one scene name, such as apps" "mise run verify:macbar -- map --out DIR --scene apps" ;;
+			esac
+			scenes="${scenes:+$scenes }$2"
+			shift 2
+			;;
+		--theme)
+			case ${2:-} in
+			light | dark) themes="${themes:+$themes }$2" ;;
+			*) refuse "unknown theme ${2:-<none>}" "mise run verify:macbar -- map --out DIR --theme dark" ;;
+			esac
+			shift 2
+			;;
+		--dry-run)
+			dry=true
+			shift
+			;;
+		*) refuse "unknown map argument $1" "mise run verify:macbar -- map --out DIR" ;;
+		esac
+	done
+	[ -n "$out" ] || refuse "map needs --out DIR" "mise run verify:macbar -- map --out \"\$(evidence path)\""
+	themes=${themes:-light dark}
+	# A dry run checks the arguments as the real run does except scene names: it
+	# builds nothing, so it can't list the example's scenes. null means every
+	# one, and only the real run refuses an unknown scene, before it renders any.
+	if [ "$dry" = true ]; then
+		local planned=null
+		[ -z "$scenes" ] || planned=$(words "$scenes")
+		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $planned, \"themes\": $(words "$themes")"
+		return
+	fi
+	cargo build --locked --manifest-path "$root/Cargo.toml" --example map >&2
+	local example=$root/target/debug/examples/map known scene theme file renders="" count=0
+	known=$("$example" --list-scenes | paste -s -d ' ' -)
+	for scene in $scenes; do
+		case " $known " in
+		*" $scene "*) ;;
+		*) refuse "unknown map scene $scene" "mise run verify:macbar -- map --out DIR --scene ${known%% *}" ;;
+		esac
+	done
+	scenes=${scenes:-$known}
+	mkdir -p "$out"
+	for scene in $scenes; do
+		for theme in $themes; do
+			file=$out/map-$scene-$theme.png
+			"$example" --snap "$file" --scene "$scene" --theme "$theme" --size 1100x700 --settle >&2 ||
+				refuse "rendering $scene in $theme failed after $count renders" "cargo run --example map -- --snap OUT.png --scene $scene --theme $theme"
+			renders="$renders${renders:+, }$(str "$file")"
+			count=$((count + 1))
+		done
+	done
+	reply "\"ok\": true, \"renders\": [$renders]"
+}
+
 stop() {
 	if [ "${1:-}" = --dry-run ]; then
 		reply '"ok": true, "dry_run": true, "command": "stop"'
@@ -279,6 +356,7 @@ case $command in
 commands) commands ;;
 doctor) doctor ;;
 launch) launch "$@" ;;
+map) map "$@" ;;
 open-menu | close-menu) menu_click "$command" "$@" ;;
 open-submenu) open_submenu "$@" ;;
 screenshot) screenshot "$@" ;;

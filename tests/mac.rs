@@ -142,3 +142,35 @@ fn output_that_is_not_the_documented_shape_is_a_failure() {
         failure.reason
     );
 }
+
+#[test]
+fn the_inventory_is_read_and_another_version_refused() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/map/inventory.json"
+    );
+    let fake = FakeMac::new(
+        "inventory",
+        &format!(
+            r#"[ "$1 $2" = "inventory --json" ] || exit 9
+cat '{fixture}'"#
+        ),
+    );
+    let inventory = fake
+        .mac(Duration::from_secs(10))
+        .inventory()
+        .expect("inventory");
+    assert_eq!(inventory.apps.len(), 24);
+    assert_eq!(inventory.mcp_servers[0].agents.len(), 3);
+    let fake = FakeMac::new(
+        "inventory-v2",
+        r#"echo '{"version":2,"apps":[],"settings":[],"agents":[],"mcpServers":[],"services":[]}'"#,
+    );
+    assert_eq!(
+        fake.mac(Duration::from_secs(10)).inventory(),
+        Err(Failure {
+            subcommand: Subcommand::Inventory,
+            reason: "inventory version 2, macbar reads 1".to_owned(),
+        })
+    );
+}

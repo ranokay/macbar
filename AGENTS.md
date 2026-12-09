@@ -12,7 +12,8 @@ Profiles: universal, swift, apple
 - `mise run build`: builds the release binary in `target/release/macbar`
 - `mise run bundle`: builds `target/bundle/Macbar.app`, signed ad hoc; notifications work only from the bundle
 - `mise run release -- vX.Y.Z`: builds `Macbar.app.zip` the way a release publishes it; it refuses a tag other than `v` and `Cargo.toml`'s version
-- `mise run verify:macbar -- <command>`: opens and captures the real menu; see `.agents/skills/verify-macbar/SKILL.md`
+- `mise run verify:macbar -- <command>`: opens and captures the real menu, or renders the Map headless (`map --out DIR`); see `.agents/skills/verify-macbar/SKILL.md`
+- `cargo run --example map -- --snap OUT.png --scene apps --theme dark --size 1100x700 --settle`: one headless render of the Map window over `tests/fixtures/map/`
 
 ## Constraints
 

@@ -1,0 +1,692 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "description": "Password manager that keeps all passwords secure behind one password",
+      "file": "modules/darwin/homebrew.nix",
+      "id": null,
+      "kind": "app",
+      "line": 73,
+      "name": "1password",
+      "scope": "system",
+      "source": "cask",
+      "title": "1Password",
+      "version": "8.12.48",
+      "via": null
+    },
+    {
+      "description": "Open-source code editor",
+      "file": "modules/darwin/homebrew.nix",
+      "id": null,
+      "kind": "app",
+      "line": 102,
+      "name": "visual-studio-code",
+      "scope": "system",
+      "source": "cask",
+      "title": "Microsoft Visual Studio Code",
+      "version": "1.106.3",
+      "via": null
+    },
+    {
+      "description": "Multiplayer code editor",
+      "file": "modules/darwin/homebrew.nix",
+      "id": null,
+      "kind": "app",
+      "line": 105,
+      "name": "zed",
+      "scope": "system",
+      "source": "cask",
+      "title": "Zed",
+      "version": "1.31.0",
+      "via": null
+    },
+    {
+      "description": "Control your tools with a few keystrokes",
+      "file": "modules/darwin/homebrew.nix",
+      "id": null,
+      "kind": "app",
+      "line": 96,
+      "name": "raycast",
+      "scope": "system",
+      "source": "cask",
+      "title": "Raycast",
+      "version": "1.50.0",
+      "via": null
+    },
+    {
+      "description": "Cat(1) clone with syntax highlighting and Git integration",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "bat",
+      "scope": "user",
+      "source": "nixpkgs",
+      "title": null,
+      "version": "0.27.0",
+      "via": null
+    },
+    {
+      "description": "Simple, fast and user-friendly alternative to find",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "fd",
+      "scope": "user",
+      "source": "nixpkgs",
+      "title": null,
+      "version": "10.5.2",
+      "via": null
+    },
+    {
+      "description": "Lightweight and flexible command-line JSON processor",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "jq",
+      "scope": "user",
+      "source": "nixpkgs",
+      "title": null,
+      "version": "1.8.2",
+      "via": null
+    },
+    {
+      "description": "Utility that combines the usability of The Silver Searcher with the raw speed of grep",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "ripgrep",
+      "scope": "user",
+      "source": "nixpkgs",
+      "title": null,
+      "version": "16.0.0",
+      "via": null
+    },
+    {
+      "description": "Vim text editor fork focused on extensibility and agility",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "neovim",
+      "scope": "user",
+      "source": "nixpkgs",
+      "title": null,
+      "version": "0.12.6",
+      "via": null
+    },
+    {
+      "description": "Extremely fast Python package installer and resolver, written in Rust",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "uv",
+      "scope": "user",
+      "source": "nixpkgs",
+      "title": null,
+      "version": "0.13.10",
+      "via": null
+    },
+    {
+      "description": "Git hook and project lint manager",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "hk",
+      "scope": "user",
+      "source": "release",
+      "title": null,
+      "version": "2.16.0",
+      "via": null
+    },
+    {
+      "description": "Polyglot runtime manager (asdf rust clone)",
+      "file": null,
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "mise",
+      "scope": "user",
+      "source": "release",
+      "title": null,
+      "version": "2026.12.5",
+      "via": "home-manager"
+    },
+    {
+      "description": "Periphery Pro: Swift unused-code analysis (proprietary)",
+      "file": "modules/home/packages.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "periphery-cli",
+      "scope": "user",
+      "source": "release",
+      "title": null,
+      "version": "1.0.0.beta.11",
+      "via": null
+    },
+    {
+      "description": null,
+      "file": "modules/home/mac/default.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "mac",
+      "scope": "user",
+      "source": "dotfiles",
+      "title": null,
+      "version": null,
+      "via": null
+    },
+    {
+      "description": "CLI proxy that reduces LLM token consumption by 60-90% on common dev commands",
+      "file": "modules/home/agents/default.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "rtk",
+      "scope": "user",
+      "source": "llm-agents",
+      "title": null,
+      "version": "1.3.0",
+      "via": null
+    },
+    {
+      "description": null,
+      "file": "modules/darwin/homebrew.nix",
+      "id": 1569813296,
+      "kind": "app",
+      "line": 115,
+      "name": "1Password for Safari",
+      "scope": "system",
+      "source": "app-store",
+      "title": null,
+      "version": null,
+      "via": null
+    },
+    {
+      "description": null,
+      "file": "modules/darwin/homebrew.nix",
+      "id": 425264550,
+      "kind": "app",
+      "line": 116,
+      "name": "Blackmagic Disk Speed Test",
+      "scope": "system",
+      "source": "app-store",
+      "title": null,
+      "version": null,
+      "via": null
+    },
+    {
+      "description": "N_m3u8DL-RE downloader",
+      "file": "modules/home/mac/manual-binaries.nix",
+      "id": null,
+      "kind": "binary",
+      "line": 19,
+      "name": "N_m3u8DL-RE",
+      "scope": "user",
+      "source": "manual",
+      "title": null,
+      "version": null,
+      "via": null
+    },
+    {
+      "description": "Ardia CLI",
+      "file": "modules/home/mac/manual-binaries.nix",
+      "id": null,
+      "kind": "binary",
+      "line": 5,
+      "name": "ardia",
+      "scope": "user",
+      "source": "manual",
+      "title": null,
+      "version": null,
+      "via": null
+    },
+    {
+      "description": null,
+      "file": null,
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "darwin-version",
+      "scope": "system",
+      "source": "nix-darwin",
+      "title": null,
+      "version": null,
+      "via": "nix-darwin"
+    },
+    {
+      "description": null,
+      "file": null,
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "darwin-rebuild",
+      "scope": "system",
+      "source": "nix-darwin",
+      "title": null,
+      "version": null,
+      "via": "nix-darwin"
+    },
+    {
+      "description": null,
+      "file": null,
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "hm-session-vars.sh",
+      "scope": "user",
+      "source": "home-manager",
+      "title": null,
+      "version": null,
+      "via": "home-manager"
+    },
+    {
+      "description": null,
+      "file": "hosts/mac/default.nix",
+      "id": null,
+      "kind": "package",
+      "line": null,
+      "name": "determinate-nixd-shell-completions",
+      "scope": "system",
+      "source": "unknown",
+      "title": null,
+      "version": null,
+      "via": null
+    },
+    {
+      "description": "Font family created by Vercel in collaboration with Basement Studio",
+      "file": "modules/darwin/fonts.nix",
+      "id": null,
+      "kind": "font",
+      "line": null,
+      "name": "geist-font",
+      "scope": "system",
+      "source": "nixpkgs",
+      "title": null,
+      "version": "1.9.2",
+      "via": null
+    }
+  ],
+  "settings": [
+    {
+      "area": "Global",
+      "description": "Whether to use centimeters (metric) or inches (US, UK) as the measurement unit. The default is based on region settings.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "AppleMeasurementUnits",
+      "line": 14,
+      "option": "system.defaults.NSGlobalDomain.AppleMeasurementUnits",
+      "scope": "system",
+      "value": "Centimeters",
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "NSGlobalDomain",
+          "key": "AppleMeasurementUnits",
+          "value": "Centimeters"
+        }
+      ]
+    },
+    {
+      "area": "Global",
+      "description": "Apple menu > System Preferences > Keyboard\n\nIf you press and hold certain keyboard keys when in a text area, the key’s character begins to repeat.\nFor example, the Delete key continues to remove text for as long as you hold it down.\n\nThis sets how fast it repeats once it starts.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "KeyRepeat",
+      "line": 9,
+      "option": "system.defaults.NSGlobalDomain.KeyRepeat",
+      "scope": "system",
+      "value": 2,
+      "why": "Fast key repeat; holding a key repeats instead of opening the accent picker.",
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "NSGlobalDomain",
+          "key": "KeyRepeat",
+          "value": "2"
+        }
+      ]
+    },
+    {
+      "area": "Global",
+      "description": "Use F1, F2, etc. keys as standard function keys.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "com.apple.keyboard.fnState",
+      "line": 7,
+      "option": "system.defaults.NSGlobalDomain.\"com.apple.keyboard.fnState\"",
+      "scope": "system",
+      "value": false,
+      "why": "Media keys by default; hold fn for F1–F12. The value is live after activation; the key behavior applies at the next login.",
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "NSGlobalDomain",
+          "key": "com.apple.keyboard.fnState",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "area": "Desktop & Dock",
+      "description": "Click wallpaper to reveal desktop\nClicking your wallpaper will move all windows out of the way to allow access to your desktop items and widgets. Default is true.\nfalse means \"Only in Stage Manager\"\ntrue means \"Always\"",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "EnableStandardClickToShowDesktop",
+      "line": 93,
+      "option": "system.defaults.WindowManager.EnableStandardClickToShowDesktop",
+      "scope": "system",
+      "value": false,
+      "why": "A wallpaper click is not a button; showing the desktop is deliberate, not an accidental click on the background. WindowManager applies it at login, or after `killall WindowManager`.",
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.WindowManager",
+          "key": "EnableStandardClickToShowDesktop",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "area": "Dock",
+      "description": "Whether to automatically hide and show the dock. The default is false.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "autohide",
+      "line": 30,
+      "option": "system.defaults.dock.autohide",
+      "scope": "system",
+      "value": true,
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.dock",
+          "key": "autohide",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "area": "Dock",
+      "description": "Position of the dock on screen.  The default is \"bottom\".",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "orientation",
+      "line": 29,
+      "option": "system.defaults.dock.orientation",
+      "scope": "system",
+      "value": "bottom",
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "value": "bottom"
+        }
+      ]
+    },
+    {
+      "area": "Dock",
+      "description": "Show recent applications in the dock. The default is true.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "show-recents",
+      "line": 34,
+      "option": "system.defaults.dock.show-recents",
+      "scope": "system",
+      "value": false,
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.dock",
+          "key": "show-recents",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "area": "Dock",
+      "description": "Size of the icons in the dock.  The default is 64.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "tilesize",
+      "line": 31,
+      "option": "system.defaults.dock.tilesize",
+      "scope": "system",
+      "value": 48,
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.dock",
+          "key": "tilesize",
+          "value": "48"
+        }
+      ]
+    },
+    {
+      "area": "Finder",
+      "description": "Whether to always show file extensions. The default is false.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "AppleShowAllExtensions",
+      "line": 48,
+      "option": "system.defaults.finder.AppleShowAllExtensions",
+      "scope": "system",
+      "value": true,
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.finder",
+          "key": "AppleShowAllExtensions",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "area": "Finder",
+      "description": "Change the default finder view.\n\"icnv\" = Icon view, \"Nlsv\" = List view, \"clmv\" = Column View, \"Flwv\" = Gallery View.\nThe default is icnv.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "FXPreferredViewStyle",
+      "line": 57,
+      "option": "system.defaults.finder.FXPreferredViewStyle",
+      "scope": "system",
+      "value": "Nlsv",
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.finder",
+          "key": "FXPreferredViewStyle",
+          "value": "Nlsv"
+        }
+      ]
+    },
+    {
+      "area": "Finder",
+      "description": "Show path breadcrumbs in finder windows. The default is false.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "ShowPathbar",
+      "line": 50,
+      "option": "system.defaults.finder.ShowPathbar",
+      "scope": "system",
+      "value": true,
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.finder",
+          "key": "ShowPathbar",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "area": "Menu Bar",
+      "description": "Show a 24-hour clock, instead of a 12-hour clock. Default is null.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "Show24Hour",
+      "line": 42,
+      "option": "system.defaults.menuExtraClock.Show24Hour",
+      "scope": "system",
+      "value": true,
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.menuextra.clock",
+          "key": "Show24Hour",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "area": "Screenshots",
+      "description": "The filesystem path to which screencaptures should be written.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "location",
+      "line": 69,
+      "option": "system.defaults.screencapture.location",
+      "scope": "system",
+      "value": "~/Pictures/Screenshots",
+      "why": null,
+      "writes": [
+        {
+          "byHost": false,
+          "domain": "com.apple.screencapture",
+          "key": "location",
+          "value": "~/Pictures/Screenshots"
+        }
+      ]
+    },
+    {
+      "area": "Firewall",
+      "description": "Whether to allow built-in software to receive incoming connections.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "allowSigned",
+      "line": 108,
+      "option": "networking.applicationFirewall.allowSigned",
+      "scope": "system",
+      "value": true,
+      "why": null,
+      "writes": []
+    },
+    {
+      "area": "Firewall",
+      "description": "Whether to block all incoming connections.",
+      "file": "modules/darwin/defaults/system.nix",
+      "label": "blockAllIncoming",
+      "line": 106,
+      "option": "networking.applicationFirewall.blockAllIncoming",
+      "scope": "system",
+      "value": false,
+      "why": null,
+      "writes": []
+    }
+  ],
+  "agents": [
+    {
+      "description": "Agentic coding tool that lives in your terminal, understands your codebase, and helps you code faster",
+      "file": "modules/home/agents/claude.nix",
+      "line": null,
+      "mcp": true,
+      "name": "claude-code",
+      "source": "llm-agents",
+      "version": "2.1.339",
+      "via": null
+    },
+    {
+      "description": "OpenAI Codex CLI - a coding agent that runs locally on your computer",
+      "file": "modules/home/agents/codex.nix",
+      "line": null,
+      "mcp": true,
+      "name": "codex",
+      "source": "llm-agents",
+      "version": "0.174.0",
+      "via": null
+    },
+    {
+      "description": "OpenCode 2 CLI",
+      "file": "modules/home/agents/opencode.nix",
+      "line": null,
+      "mcp": true,
+      "name": "opencode",
+      "source": "llm-agents",
+      "version": "2.4.5",
+      "via": null
+    }
+  ],
+  "mcpServers": [
+    {
+      "name": "context7",
+      "transport": "http",
+      "agents": [
+        "claude-code",
+        "codex",
+        "opencode"
+      ],
+      "file": "modules/home/agents/mcp.nix",
+      "via": null,
+      "line": null
+    }
+  ],
+  "services": [
+    {
+      "declared": true,
+      "file": null,
+      "label": "org.nixos.activate-system",
+      "line": null,
+      "reason": null,
+      "scope": "system",
+      "via": "nix-darwin"
+    },
+    {
+      "declared": true,
+      "file": "modules/home/macbar.nix",
+      "label": "org.nix-community.home.macbar",
+      "line": null,
+      "reason": null,
+      "scope": "user",
+      "via": null
+    },
+    {
+      "declared": true,
+      "file": "modules/home/signing/default.nix",
+      "label": "org.nix-community.home.signing-ssh-agent",
+      "line": null,
+      "reason": null,
+      "scope": "user",
+      "via": null
+    },
+    {
+      "declared": false,
+      "file": "modules/home/mac/launchd-exceptions.nix",
+      "label": "com.google.keystone.agent",
+      "line": 18,
+      "reason": "Google software update",
+      "scope": null,
+      "via": null
+    },
+    {
+      "declared": false,
+      "file": "modules/home/mac/launchd-exceptions.nix",
+      "label": "sh.atuin.daemon",
+      "line": 17,
+      "reason": "Atuin background daemon; Home Manager wires the shell only",
+      "scope": null,
+      "via": null
+    },
+    {
+      "declared": false,
+      "file": "modules/home/mac/launchd-exceptions.nix",
+      "label": "systems.determinate.nix-daemon",
+      "line": 26,
+      "reason": "Determinate Nix installer daemon",
+      "scope": null,
+      "via": null
+    }
+  ]
+}
