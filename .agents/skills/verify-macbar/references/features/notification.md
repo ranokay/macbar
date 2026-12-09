@@ -1,10 +1,12 @@
 # Problem notification
 
-macbar posts one notification, "Your Mac needs attention", with the problem's reasons, when the icon enters the problem state. Only the bundled app can post; macOS asks for permission on the first launch.
+macbar posts "Your Mac needs attention" when a doctor row starts failing: one row names itself and its detail, several list their names. Each new failure posts once; a row that recovers and fails again posts again. A click on the notification opens the Map. A terminal action Warp cannot open posts "Warp could not open the command" with the command to run by hand. Only the bundled app can post; macOS asks for permission on the first launch.
 
 ## Sub-features
 
-- notification.post: entering the problem state posts once.
+- notification.post: a newly failing row posts once.
+- notification.click: clicking the notification opens the Map.
+- notification.warp: a failed Warp hand-off names the command.
 - notification.grant: the grant survives a new ad-hoc signature and a new Nix store path.
 
 ## How to get to it (user POV)
@@ -15,7 +17,7 @@ macbar posts one notification, "Your Mac needs attention", with the problem's re
 
 Preconditions: baseline; notifications for Macbar allowed in System Settings › Notifications.
 
-- `launch --scenario problem --bundle`; the log shows `notification permission Allowed`, then `notified: 1 doctor finding, 12 GiB free` once macOS has accepted the post, and nothing posts again while the state stays a problem.
+- `launch --scenario problem --bundle`; the log shows `notification permission Allowed`, then `notified: nix-daemon: the Nix daemon is not running` once macOS has accepted the post, and nothing posts again while the same row keeps failing.
 - To see the banner itself, ask the user to watch the top right of the screen while you launch.
 
 ## Gotchas

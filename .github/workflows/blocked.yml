@@ -12,6 +12,6 @@ jobs:
     permissions:
       issues: write
     if: github.event.label.name == 'blocked'
-    uses: ranokay/factory/.github/workflows/blocker-notify.yml@v0.4.0
+    uses: ranokay/factory/.github/workflows/blocker-notify.yml@18834cf19c1dee5f4019421c723883cb0c247de9 # v0.4.0
     with:
       issue: ${{ github.event.issue.number }}

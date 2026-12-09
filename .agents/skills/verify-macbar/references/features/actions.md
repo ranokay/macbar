@@ -1,11 +1,11 @@
 # Actions
 
-The menu's actions: each update PR opens in the browser; Apply…, Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`; Open Map… opens the Map window ([map.md](map.md)); Check now refreshes; Quit ends macbar.
+The menu's actions: each update PR opens in the browser; Apply…, Pull and apply… (`mac_pull`, which runs `mac apply --pull`), Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`, and Pull and apply… is enabled only while the checkout is behind GitHub; Open Map… opens the Map window ([map.md](map.md)); Check now refreshes; Quit ends macbar.
 
 ## Sub-features
 
 - actions.pr: picking an update PR opens its URL with `open`.
-- actions.terminal: Apply…, Show diff… and Run doctor… open their Warp Tab Config.
+- actions.terminal: Apply…, Pull and apply…, Show diff… and Run doctor… open their Warp Tab Config; when `open` fails, a notification names the command.
 - actions.map: Open Map… opens the Map window with a Dock icon.
 - actions.quit: Quit ends the process and removes the item.
 
@@ -24,6 +24,6 @@ Preconditions: baseline; for actions.terminal, the dotfiles configuration declar
 
 ## Gotchas
 
-- Never pick Apply… during verification: it activates a system.
+- Never pick Apply… or Pull and apply… during verification: they activate a system.
 - Before dotfiles #84 declares the Tab Configs, Warp opens without running anything.
 - The URLs themselves are unit-tested in `tests/menu.rs`; drive them only to prove the hand-off.

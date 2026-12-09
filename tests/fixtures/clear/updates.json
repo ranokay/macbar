@@ -1,1 +1,5 @@
-{ "prs": [], "commits_behind_main": 0 }
+{
+  "prs": [],
+  "commits_behind_main": 0,
+  "checkout_behind_main": 0
+}

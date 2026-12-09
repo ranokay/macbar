@@ -1,6 +1,6 @@
 [package]
 name = "macbar"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 description = "A menu bar status item and map for one Mac's nix-darwin configuration"

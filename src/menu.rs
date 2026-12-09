@@ -56,6 +56,18 @@ pub fn terminal_action(name: &str) -> Action {
     Action::Open(format!("warp://tab_config/mac_{name}?new_window=true"))
 }
 
+/// The `mac` command behind a terminal action's URL, so a failed open can say
+/// what to run by hand; `None` for any other URL. The `mac_pull` tab runs
+/// `mac apply --pull`.
+pub fn terminal_command(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("warp://tab_config/mac_")?;
+    match rest.split('?').next()? {
+        "" => None,
+        "pull" => Some("mac apply --pull".to_owned()),
+        name => Some(format!("mac {name}")),
+    }
+}
+
 pub fn build(signals: &Signals, now: SystemTime) -> Vec<Entry> {
     let mut menu = vec![
         Entry::Info(signals.light().title().to_owned()),
@@ -71,6 +83,13 @@ pub fn build(signals: &Signals, now: SystemTime) -> Vec<Entry> {
     menu.push(Entry::Separator);
     menu.extend([
         action(terminal_action("apply"), "Apply…"),
+        // Fast-forwards the checkout to GitHub's main first; only useful when
+        // the checkout is behind.
+        Entry::Action {
+            action: terminal_action("pull"),
+            label: "Pull and apply…".to_owned(),
+            enabled: signals.checkout_behind().is_some_and(|n| n > 0),
+        },
         action(terminal_action("diff"), "Show diff…"),
         action(terminal_action("doctor"), "Run doctor…"),
         action(Action::OpenMap, "Open Map…"),
@@ -108,9 +127,18 @@ fn not_applied(signals: &Signals) -> Vec<Entry> {
             None => "unknown (GitHub can't compare)".to_owned(),
         },
     };
+    let checkout = match &signals.updates {
+        None => "not read yet".to_owned(),
+        Some(Err(_)) => "unknown (mac updates failed)".to_owned(),
+        Some(Ok(updates)) => match updates.checkout_behind_main {
+            Some(n) => commits(n),
+            None => "unknown (GitHub can't compare)".to_owned(),
+        },
+    };
     vec![
         Entry::Info(format!("Not applied from HEAD: {head}")),
         Entry::Info(format!("Not applied from main: {main}")),
+        Entry::Info(format!("Checkout behind GitHub: {checkout}")),
     ]
 }
 

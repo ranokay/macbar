@@ -1,5 +1,5 @@
 [
-  { "id": "nix-daemon", "status": "ok", "detail": "running" },
+  { "id": "nix-daemon", "status": "fail", "detail": "the Nix daemon is not running" },
   {
     "id": "taps",
     "status": "warn",
