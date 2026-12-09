@@ -76,7 +76,8 @@ fi
 
 raw=https://raw.githubusercontent.com/anomalyco/rune/$new
 fetch() {
-	curl -fsSL --retry 3 --retry-all-errors --max-time 60 -o "$work/$1" "$raw/$1"
+	# Retries cover timeouts, 5xx and refused connections; a 404 fails at once.
+	curl -fsSL --retry 3 --retry-connrefused --max-time 60 -o "$work/$1" "$raw/$1"
 }
 fetch Cargo.toml || fail "cannot read Rune's Cargo.toml at $new"
 fetch rust-toolchain.toml ||
@@ -86,6 +87,14 @@ toolchain=$(sed -n -E 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' "$work/rus
 [ -n "$toolchain" ] || fail "Rune's rust-toolchain.toml at $new names no X.Y.Z channel"
 patch_keys "$work/Cargo.toml" "Rune's Cargo.toml at $new" >"$work/keys"
 [ -s "$work/keys" ] || fail "Rune's Cargo.toml at $new has no [patch.crates-io] entries"
+# Rune patches each crate to a vendored path, which the rebuild turns into
+# Rune's git at the new rev; anything else on an entry would be dropped.
+odd=$(awk '
+	/^\[/ { on = ($0 == "[patch.crates-io]"); next }
+	!on || /^[[:space:]]*(#|$)/ { next }
+	{ line = $0; sub(/[[:space:]]*#.*$/, "", line) }
+	line !~ /^[A-Za-z0-9_-]+[[:space:]]*=[[:space:]]*\{[[:space:]]*path[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*\}$/ { print "  " $0 }' "$work/Cargo.toml")
+[ -z "$odd" ] || fail "$(printf "Rune's patches at %s carry more than a path, which the rebuild would drop:\n%s" "$new" "$odd")"
 # The rebuild keeps only Rune's list, so a patch of macbar's own would vanish.
 patch_keys "$manifest" Cargo.toml >"$work/ours"
 # grep exits 1 when every key is Rune's, and 2 only when it fails.
@@ -97,10 +106,13 @@ extra=$(grep -v -x -F -f "$work/keys" "$work/ours") || compared=$?
 # which the rebuild would overwrite.
 own=$(awk -v url="$url" -v rev="$old" -v start="$header" '
 	NR <= start || /^[[:space:]]*(#|$)/ { next }
-	{ line = $0; sub(/[[:space:]]*#.*$/, "", line); key = line; sub(/[[:space:]]*=.*/, "", key) }
-	line != key " = { git = \"" url "\", rev = \"" rev "\" }" { print "  " $0 }' "$manifest")
+	{ line = $0; sub(/[[:space:]]*#.*$/, "", line); key = line; sub(/[[:space:]]*=.*/, "", key); gsub(/[[:space:]]/, "", line) }
+	line != key "={git=\"" url "\",rev=\"" rev "\"}" { print "  " $0 }' "$manifest")
 [ -z "$own" ] || fail "$(printf 'Cargo.toml patches these other than to Rune at %s; move them by hand:\n%s' "$old" "$own")"
 
+# rust-version takes Rune's release as X.Y, without the patch number mise.toml
+# pins; the sed leaves the patch table itself alone, since only the lines up to
+# its header pass through it.
 {
 	head -n "$header" "$manifest" | sed -E \
 		-e 's|^(rune[-_a-z0-9]* = \{ git = "'"$url"'", rev = )"'"$old"'"|\1"'"$new"'"|' \
@@ -143,8 +155,10 @@ cp "$work/mise.toml" "$mise_toml"
 
 # Rune's toolchain, not whichever cargo is first on PATH: the resolver reads
 # rust-version, and the lock must match what the Gates build with.
-rustup toolchain install "$toolchain" --profile minimal >&2
-rustup run "$toolchain" cargo update --manifest-path "$manifest" >&2
+rustup toolchain install "$toolchain" --profile minimal >&2 ||
+	fail "rustup could not install Rust $toolchain, Rune's release at $new"
+rustup run "$toolchain" cargo update --manifest-path "$manifest" >&2 ||
+	fail "cargo update failed with Rust $toolchain at Rune $new"
 
 printf 'rune %s -> %s\n' "$old" "$new"
 output old "$old"
