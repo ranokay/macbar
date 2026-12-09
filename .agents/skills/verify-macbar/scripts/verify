@@ -279,8 +279,11 @@ map() {
 			shift 2
 			;;
 		--scene)
+			# A scene name is lowercase letters, digits and hyphens, as --list-scenes
+			# prints them, so nothing that reaches the unquoted loops below can split,
+			# glob or be an option.
 			case ${2:-} in
-			"" | *[[:space:]]*) refuse "--scene needs one scene name" "mise run verify:macbar -- map --out DIR --scene apps" ;;
+			"" | -* | *[![:lower:][:digit:]-]*) refuse "--scene needs one scene name, such as apps" "mise run verify:macbar -- map --out DIR --scene apps" ;;
 			esac
 			scenes="${scenes:+$scenes }$2"
 			shift 2
