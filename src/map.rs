@@ -166,8 +166,18 @@ fn finding(needles: &[(&'static str, String)], rows: &[DoctorRow]) -> Option<Doc
         .cloned()
 }
 
-/// Apps and agents per source, most common first.
-pub fn source_counts(items: &[Item]) -> Vec<(String, usize)> {
+/// Single spaces within each line: nix-darwin's descriptions put two after a
+/// sentence. Line breaks stay, since a first line can be a summary of its own.
+fn tidy(text: &str) -> String {
+    text.trim()
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The apps and agents among `items` per source, most common first.
+pub fn source_counts(items: &[&Item]) -> Vec<(String, usize)> {
     let mut counts: Vec<(String, usize)> = Vec::new();
     for item in items
         .iter()
@@ -328,7 +338,7 @@ fn app_items(inventory: &Inventory) -> Vec<Item> {
             );
             item.value = app.version.clone();
             item.source = Some(app.source.clone());
-            item.description = app.description.clone();
+            item.description = app.description.as_deref().map(tidy);
             item.origin = app.origin.clone();
             if app.title.as_ref().is_some_and(|title| *title != app.name) {
                 item.facts.push(("Name", app.name.clone()));
@@ -361,7 +371,7 @@ fn setting_items(inventory: &Inventory) -> Vec<Item> {
                 &setting.label,
             );
             item.value = Some(shown(&setting.value));
-            item.description = setting.description.clone();
+            item.description = setting.description.as_deref().map(tidy);
             item.why = setting.why.clone();
             item.origin = setting.origin.clone();
             item.facts.push(("Option", setting.option.clone()));
@@ -393,7 +403,7 @@ fn agent_items(inventory: &Inventory) -> Vec<Item> {
             );
             item.value = agent.version.clone();
             item.source = Some(agent.source.clone());
-            item.description = agent.description.clone();
+            item.description = agent.description.as_deref().map(tidy);
             item.origin = agent.origin.clone();
             item.facts.push((
                 "MCP servers",

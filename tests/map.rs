@@ -163,7 +163,8 @@ fn search_spans_every_section_and_needs_every_term() {
 
 #[test]
 fn the_count_bar_counts_apps_and_agents_by_source() {
-    let counts = map::source_counts(&all());
+    let items = all();
+    let counts = map::source_counts(&items.iter().collect::<Vec<_>>());
     assert_eq!(counts[0], ("nixpkgs".to_owned(), 7));
     // One package and three agents come from llm-agents.
     assert!(counts.contains(&("llm-agents".to_owned(), 4)));
@@ -361,4 +362,64 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
         "a failure for an item no longer selected is dropped"
     );
     assert_eq!(rt.state.open_error, None);
+}
+
+#[test]
+fn source_badges_show_only_where_the_items_have_sources() {
+    let mut rt = Runtime::new(opened(), window::view, window::SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    assert!(rt.find("counts").is_none(), "Status has no sources");
+    press(&mut rt, "section:apps");
+    assert!(rt.find("count:cask").is_some());
+    press(&mut rt, "section:agents");
+    assert!(rt.find("count:llm-agents").is_some());
+    assert!(
+        rt.find("count:cask").is_none(),
+        "agents count only their own"
+    );
+    press(&mut rt, "section:settings");
+    assert!(rt.find("counts").is_none());
+}
+
+#[test]
+fn a_section_not_read_yet_has_no_count() {
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| Ok(()));
+    state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
+    let mut rt = Runtime::new(state, window::view, window::SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    let count = |section: &str| {
+        let row = format!("section:{section}");
+        rt.elements()
+            .into_iter()
+            .find(|info| info.key.as_deref() == Some("count") && info.path.contains(&row))
+            .and_then(|info| info.text)
+    };
+    assert_eq!(
+        count("apps").as_deref(),
+        Some(""),
+        "no count before the inventory"
+    );
+    assert_eq!(count("status").as_deref(), Some("15"));
+}
+
+#[test]
+fn descriptions_lose_double_spaces_but_keep_their_lines() {
+    let items = all();
+    let tilesize = item(&items, "setting:system.defaults.dock.tilesize");
+    assert_eq!(
+        tilesize.description.as_deref(),
+        Some("Size of the icons in the dock. The default is 64.")
+    );
+    let click = item(
+        &items,
+        "setting:system.defaults.WindowManager.EnableStandardClickToShowDesktop",
+    );
+    assert!(
+        click
+            .description
+            .as_deref()
+            .is_some_and(|text| text.starts_with("Click wallpaper to reveal desktop\n")),
+        "{:?}",
+        click.description
+    );
 }

@@ -1,7 +1,7 @@
 //! The Map's detail pane: everything about the selected item, its doctor
 //! finding, where it is declared and the button that opens that file.
 
-use rune::{El, ScrollSpec, col, text};
+use rune::{Align, El, ScrollSpec, col, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::Window;
@@ -18,13 +18,28 @@ pub(super) fn detail(window: &Window, k: &Kit) -> El {
         .scroll(ScrollSpec::default())
         .padding(16.0)
         .gap(14.0);
+    // Like an empty inspector in a Mac app: centred, quieter than content.
     let Some(item) = window.selected_item() else {
-        return pane.child(
-            text("Select an item to see where it is declared and why.")
-                .font(k.ty.body)
-                .color(c.text_muted)
-                .wrap(),
-        );
+        return col()
+            .key("detail")
+            .w_full()
+            .h_full()
+            .center()
+            .padding(24.0)
+            .gap(4.0)
+            .child(
+                text("No Selection")
+                    .key("no-selection")
+                    .font(k.ty.ui_medium)
+                    .color(c.text_muted),
+            )
+            .child(
+                text("Pick an item to see where it is declared and why.")
+                    .font(k.ty.small)
+                    .color(c.text_faint)
+                    .align(Align::Center)
+                    .wrap(),
+            );
     };
     let field = |label: &str, value: &str| {
         col()

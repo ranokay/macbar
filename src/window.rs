@@ -9,10 +9,10 @@ use std::io;
 use std::path::PathBuf;
 
 use rune::{
-    AppHandle, Color, Cx, El, KeyEvent, QuitReason, QuitResponse, ScrollSpec, TextEdit, Tx, col,
-    row, text,
+    Align, AppHandle, Color, Cx, El, KeyEvent, QuitReason, QuitResponse, ScrollSpec, TextEdit, Tx,
+    col, el, row, text,
 };
-use rune_kit::shell::{self, PaneState, RowStatus, Sidebar, SidebarRow, SplitView, Toolbar};
+use rune_kit::shell::{self, PaneState, Sidebar, SidebarRow, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Badge, BadgeVariant, IconButton, IconButtonVariant, Kit, TextInput, glyphs};
 
 use crate::inventory::Inventory;
@@ -127,6 +127,14 @@ impl Window {
         self.select(None);
     }
 
+    /// Whether a section's data has been read, so its count means something.
+    fn read(&self, section: Section) -> bool {
+        match section {
+            Section::Status => self.status.is_some() || self.doctor.is_some(),
+            _ => matches!(self.inventory, Some(Ok(_))),
+        }
+    }
+
     pub fn selected_item(&self) -> Option<&Item> {
         let key = self.selected.as_deref()?;
         self.items.iter().find(|item| item.key == key)
@@ -194,10 +202,10 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let k = Kit::neutral(cx.system_dark());
     let query = window.query();
     let shown = map::visible(&window.items, window.section, query);
-    let title = if query.is_empty() {
-        window.section.title().to_owned()
-    } else {
-        format!("{} results", shown.len())
+    let title = match (query.is_empty(), shown.len()) {
+        (true, _) => window.section.title().to_owned(),
+        (false, 1) => "1 result".to_owned(),
+        (false, count) => format!("{count} results"),
     };
     let mut search = TextInput::new(&window.query)
         .placeholder("Search everything")
@@ -250,33 +258,82 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
             detail(window, &k),
         )
         .toolbar(toolbar)
+        // At the sidebar's trailing edge while it is open, level with the
+        // toolbar, so the traffic lights and the toggle frame the sidebar.
+        .sidebar_toggle(SidebarToggle::new().in_header())
         .titlebar_inset(cx.titlebar_inset())
         .frame_inset(8.0)
         .toolbar_in_panel()
-        .sidebar_padding(18.0, 10.0)
+        // The rows' inset is here rather than the sidebar's own, so the toggle,
+        // which keeps clear of `end`, lines up with the rows' highlight.
+        .sidebar_padding(26.0, 18.0)
         .build(&k)
 }
 
 fn sidebar(window: &Window, k: &Kit) -> El {
     let query = window.query();
-    Section::ALL
+    let sections = Section::ALL.map(|section| {
+        let matches = window
+            .items
+            .iter()
+            .filter(move |item| item.section == section && item.matches(query));
+        let count = window.read(section).then(|| matches.clone().count());
+        let attention = matches.clone().any(|item| item.finding.is_some());
+        (section, count, attention)
+    });
+    let digits = sections
+        .iter()
+        .filter_map(|(_, count, _)| count.map(|count| count.to_string().len()))
+        .max()
+        .unwrap_or(1);
+    sections
         .into_iter()
-        .fold(Sidebar::new().label("Map"), |sidebar, section| {
-            let members = window.items.iter().filter(|item| item.section == section);
-            let count = members.clone().filter(|item| item.matches(query)).count();
-            let findings = members.filter(|item| item.finding.is_some()).count();
-            let mut row = SidebarRow::new(section.title())
-                .height(32.0)
-                .detail(count.to_string())
-                .selected(query.is_empty() && window.section == section)
-                .on_select(move |window: &mut Window, _| window.show_section(section));
-            if findings > 0 {
-                row = row.status(RowStatus::Attention);
-            }
-            sidebar.child(row.build(k).key(format!("section:{}", section.id())))
-        })
+        .fold(
+            Sidebar::new().label("Map").inset(0.0),
+            |sidebar, (section, count, attention)| {
+                let row = SidebarRow::new(section.title())
+                    .height(32.0)
+                    .trailing(section_mark(count, attention, digits, k))
+                    .selected(query.is_empty() && window.section == section)
+                    .on_select(move |window: &mut Window, _| window.show_section(section))
+                    .build(k)
+                    .description(match (count, attention) {
+                        (Some(count), true) => format!("{count}, needs attention"),
+                        (Some(count), false) => count.to_string(),
+                        (None, _) => "not read yet".to_owned(),
+                    });
+                sidebar.child(row.key(format!("section:{}", section.id())))
+            },
+        )
         .build(k)
 }
+
+/// A section's count, right-aligned in tabular figures in a column as wide as
+/// the widest count, with the attention dot in a column of its own before it:
+/// the counts line up whether or not a row has a dot, and so do the dots. A
+/// section not read yet has no count rather than a misleading 0.
+fn section_mark(count: Option<usize>, attention: bool, digits: usize, k: &Kit) -> El {
+    let dot = el().key("attention").size(7.0, 7.0).radius(3.5);
+    let dot = if attention {
+        dot.fill(k.c.warning.icon)
+    } else {
+        dot
+    };
+    #[expect(clippy::cast_precision_loss, reason = "a count has a few digits")]
+    let width = digits as f32 * TABULAR_DIGIT * k.ty.small.size;
+    row().gap(8.0).center_y().a11y_hidden().child(dot).child(
+        text(count.map(|count| count.to_string()).unwrap_or_default())
+            .key("count")
+            .font(k.ty.small)
+            .font_features([(*b"tnum", 1)])
+            .color(k.c.text_faint)
+            .align(Align::End)
+            .w(width),
+    )
+}
+
+/// A tabular figure's advance as a share of the font size, with room to spare.
+const TABULAR_DIGIT: f32 = 0.65;
 
 fn main(window: &Window, shown: &[&Item], k: &Kit) -> El {
     let c = &k.c;
@@ -289,9 +346,13 @@ fn main(window: &Window, shown: &[&Item], k: &Kit) -> El {
         .px(16.0)
         .pt(4.0)
         .pb(16.0)
-        .gap(14.0)
-        .child(counts(window, k));
+        .gap(14.0);
     let query = window.query();
+    if query.is_empty()
+        && let Some(counts) = counts(shown, k)
+    {
+        list = list.child(counts);
+    }
     match &window.inventory {
         None if window.section != Section::Status || !query.is_empty() => {
             list = list.child(note("Reading mac inventory…", k));
@@ -333,25 +394,32 @@ fn main(window: &Window, shown: &[&Item], k: &Kit) -> El {
     list
 }
 
-fn counts(window: &Window, k: &Kit) -> El {
-    map::source_counts(&window.items).into_iter().fold(
-        row().key("counts").w_full().flex_wrap().gap(6.0).pb(4.0),
-        |bar, (source, count)| {
-            bar.child(
-                Badge::new(format!("{count} {source}"))
-                    .variant(BadgeVariant::Subtle)
-                    .build(k)
-                    .key(format!("count:{source}")),
-            )
-        },
-    )
+/// The shown apps' or agents' sources, as badges; none for a section whose
+/// items have no source.
+fn counts(shown: &[&Item], k: &Kit) -> Option<El> {
+    let counts = map::source_counts(shown);
+    (!counts.is_empty()).then(|| {
+        counts.into_iter().fold(
+            row().key("counts").w_full().flex_wrap().gap(6.0).pb(4.0),
+            |bar, (source, count)| {
+                bar.child(
+                    Badge::new(format!("{count} {source}"))
+                        .variant(BadgeVariant::Subtle)
+                        .build(k)
+                        .key(format!("count:{source}")),
+                )
+            },
+        )
+    })
 }
 
+/// A line in place of the list, indented like the group headings.
 fn note(message: &str, k: &Kit) -> El {
     text(message.to_owned())
         .font(k.ty.body)
         .color(k.c.text_muted)
         .wrap()
+        .px(8.0)
         .key("note")
 }
 
