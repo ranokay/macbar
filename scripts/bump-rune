@@ -92,7 +92,7 @@ patch_keys "$work/Cargo.toml" "Rune's Cargo.toml at $new" >"$work/keys"
 odd=$(awk '
 	/^\[/ { on = ($0 == "[patch.crates-io]"); next }
 	!on || /^[[:space:]]*(#|$)/ { next }
-	{ line = $0; sub(/[[:space:]]*#.*$/, "", line) }
+	{ line = $0; sub(/[[:space:]]*#.*$/, "", line); sub(/[[:space:]]+$/, "", line) }
 	line !~ /^[A-Za-z0-9_-]+[[:space:]]*=[[:space:]]*\{[[:space:]]*path[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*\}$/ { print "  " $0 }' "$work/Cargo.toml")
 [ -z "$odd" ] || fail "$(printf "Rune's patches at %s carry more than a path, which the rebuild would drop:\n%s" "$new" "$odd")"
 # The rebuild keeps only Rune's list, so a patch of macbar's own would vanish.
