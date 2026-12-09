@@ -364,7 +364,8 @@ fn login_items(rows: &[DoctorRow]) -> Vec<Item> {
     };
     let mut names: Vec<&String> = row.items.iter().collect();
     names.sort_by_cached_key(|name| name.to_lowercase());
-    names.dedup();
+    // One item per name, whatever its case: the list sorts without it.
+    names.dedup_by_key(|name| name.to_lowercase());
     names
         .into_iter()
         .map(|name| {

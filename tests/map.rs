@@ -143,7 +143,11 @@ fn undeclared_apps_lead_the_apps_section_and_login_items_join_services() {
         .filter(|item| item.group == "Starts at login or in the background")
         .map(|item| item.title.as_str())
         .collect();
-    assert_eq!(login, ["Kumo", "Raycast"], "sorted, once each");
+    assert_eq!(
+        login,
+        ["Kumo", "Raycast"],
+        "sorted, once each whatever the case"
+    );
     assert_eq!(
         item(&items, "login:Kumo")
             .finding
