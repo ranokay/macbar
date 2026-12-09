@@ -63,6 +63,6 @@ mise run verify:macbar -- stop
 
 ## Helpers
 
-- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else.
+- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else, except that only a real `map` run checks scene names, since listing them needs a build.
 - `scripts/menu-image.swift find IMAGE LABEL | trim IMAGE OUT` finds a row's text in a capture and cuts a capture to its opaque pixels. It runs with `swift`, from the Xcode command line tools that cargo already links with; its first Vision call in a session takes about 30 seconds.
 - `scripts/fake-mac <status|doctor|updates|inventory> --json` answers from `$MACBAR_SCENARIO`, with the exit code in `<subcommand>.exit` and stderr in `<subcommand>.stderr`. To try a new state, add a scenario directory under `tests/fixtures/` and a test in `tests/menu.rs` for it.

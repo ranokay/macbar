@@ -279,7 +279,9 @@ map() {
 			shift 2
 			;;
 		--scene)
-			[ -n "${2:-}" ] || refuse "--scene needs a scene name" "mise run verify:macbar -- map --out DIR --scene apps"
+			case ${2:-} in
+			"" | *[[:space:]]*) refuse "--scene needs one scene name" "mise run verify:macbar -- map --out DIR --scene apps" ;;
+			esac
 			scenes="${scenes:+$scenes }$2"
 			shift 2
 			;;
@@ -299,9 +301,9 @@ map() {
 	done
 	[ -n "$out" ] || refuse "map needs --out DIR" "mise run verify:macbar -- map --out \"\$(evidence path)\""
 	themes=${themes:-light dark}
-	# A dry run checks the arguments as the real run does, but builds nothing, so
-	# it can't list or check the example's scenes: null means every one, and the
-	# real run refuses an unknown scene before it renders any.
+	# A dry run checks the arguments as the real run does except scene names: it
+	# builds nothing, so it can't list the example's scenes. null means every
+	# one, and only the real run refuses an unknown scene, before it renders any.
 	if [ "$dry" = true ]; then
 		local planned=null
 		[ -z "$scenes" ] || planned=$(words "$scenes")
