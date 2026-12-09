@@ -22,6 +22,10 @@ pub struct DoctorRow {
     pub id: String,
     pub status: Verdict,
     pub detail: String,
+    /// The names the row is about, when doctor lists them: the undeclared apps
+    /// of `apps`, the login items of `login`.
+    #[serde(default)]
+    pub items: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]

@@ -114,6 +114,70 @@ fn a_doctor_finding_lands_on_the_item_it_names() {
 }
 
 #[test]
+fn undeclared_apps_lead_the_apps_section_and_login_items_join_services() {
+    let mut rows = doctor();
+    rows.extend(
+        serde_json::from_str::<Vec<DoctorRow>>(&fixture("doctor-extra.json")).expect("extra rows"),
+    );
+    let items = map::items(Some(&inventory()), Some(&Ok(status())), Some(&Ok(rows)));
+    let apps = map::visible(&items, Section::Apps, "");
+    let groups: Vec<&str> = map::grouped(&apps)
+        .into_iter()
+        .map(|(_, group, _)| group)
+        .collect();
+    assert_eq!(&groups[..2], ["Not declared", "Homebrew casks"]);
+    let stray = item(&items, "undeclared:Found'er");
+    assert_eq!(
+        stray.value, None,
+        "the group says it; a value would read as a version"
+    );
+    assert_eq!(
+        stray.finding.as_ref().map(|row| row.id.as_str()),
+        Some("apps")
+    );
+    assert_eq!(apps.len(), 26);
+
+    let services = map::visible(&items, Section::Services, "");
+    let login: Vec<&str> = services
+        .iter()
+        .filter(|item| item.group == "Starts at login or in the background")
+        .map(|item| item.title.as_str())
+        .collect();
+    assert_eq!(login, ["Kumo", "Raycast"], "sorted, once each");
+    assert_eq!(
+        item(&items, "login:Kumo")
+            .finding
+            .as_ref()
+            .map(|row| row.id.as_str()),
+        Some("login"),
+        "the gone app carries the warning"
+    );
+    assert_eq!(item(&items, "login:Raycast").finding, None);
+    assert_eq!(
+        map::visible(&items, Section::Services, "kumo").len(),
+        2,
+        "the item and the doctor row"
+    );
+}
+
+#[test]
+fn an_ok_apps_row_and_a_row_without_items_add_nothing() {
+    let mut rows = doctor();
+    rows.extend(
+        serde_json::from_str::<Vec<DoctorRow>>(
+            r#"[
+              { "id": "apps", "status": "ok", "detail": "9 apps, each from a declared cask", "items": ["ignored"] },
+              { "id": "login", "status": "unknown", "detail": "sfltool dumpbtm failed" }
+            ]"#,
+        )
+        .expect("rows"),
+    );
+    let items = map::items(Some(&inventory()), Some(&Ok(status())), Some(&Ok(rows)));
+    assert_eq!(map::visible(&items, Section::Apps, "").len(), 24);
+    assert_eq!(map::visible(&items, Section::Services, "").len(), 6);
+}
+
+#[test]
 fn a_name_is_found_only_whole() {
     assert!(place::mentions("missing casks: zed", "zed"));
     assert!(place::mentions(

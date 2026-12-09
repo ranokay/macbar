@@ -14,6 +14,7 @@ use rune::{AppSpec, TextEdit};
 const INVENTORY: &str = include_str!("../tests/fixtures/map/inventory.json");
 const STATUS: &str = include_str!("../tests/fixtures/map/status.json");
 const DOCTOR: &str = include_str!("../tests/fixtures/map/doctor.json");
+const DOCTOR_EXTRA: &str = include_str!("../tests/fixtures/map/doctor-extra.json");
 
 fn init() -> Window {
     let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| Ok(()));
@@ -23,6 +24,15 @@ fn init() -> Window {
     state.set_signals(Some(Ok(status)), Some(Ok(doctor)));
     state.set_inventory(Ok(inventory));
     state
+}
+
+/// The fixture's doctor rows plus an `apps` row with undeclared apps and a
+/// `login` row, as a newer dotfiles prints them.
+fn with_extra_rows(state: &mut Window) {
+    let status: Status = serde_json::from_str(STATUS).expect("status fixture");
+    let mut doctor: Vec<DoctorRow> = serde_json::from_str(DOCTOR).expect("doctor fixture");
+    doctor.extend(serde_json::from_str::<Vec<DoctorRow>>(DOCTOR_EXTRA).expect("extra rows"));
+    state.set_signals(Some(Ok(status)), Some(Ok(doctor)));
 }
 
 fn show(state: &mut Window, section: Section, item: &str) {
@@ -35,6 +45,10 @@ type Scene = (&'static str, fn(&mut Window));
 const SCENES: &[Scene] = &[
     ("status", |s| show(s, Section::Status, "doctor:defaults")),
     ("apps", |s| show(s, Section::Apps, "app:cask:zed")),
+    ("undeclared", |s| {
+        with_extra_rows(s);
+        show(s, Section::Apps, "undeclared:Found'er");
+    }),
     ("settings", |s| {
         show(
             s,
@@ -45,6 +59,10 @@ const SCENES: &[Scene] = &[
     ("agents", |s| show(s, Section::Agents, "agent:claude-code")),
     ("services", |s| {
         show(s, Section::Services, "service:sh.atuin.daemon")
+    }),
+    ("login", |s| {
+        with_extra_rows(s);
+        show(s, Section::Services, "login:Kumo");
     }),
     // A search runs across every section, so no section shows as picked.
     ("search", |s| {
