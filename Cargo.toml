@@ -9,9 +9,9 @@ license = "MIT"
 publish = false
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0", default-features = false }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4", default-features = false }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -19,12 +19,12 @@ serde_json = "1"
 # here at the same rev. Move every line together with the rune pin. Keep this
 # table last: scripts/bump-rune rewrites everything after its header.
 [patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "22c732ed89a68805a00ee3542e1dd9cab2f694c0" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
