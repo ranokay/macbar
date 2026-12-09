@@ -1,6 +1,13 @@
 name: Release
+# A merged version bump releases itself: a push to main that leaves
+# Cargo.toml at a version with no v* tag yet publishes that version, and
+# GitHub creates the tag when the release goes public. A v* tag pushed by
+# hand releases that tag the same way.
 on:
   push:
+    branches: [main]
+    # Not evaluated for tag pushes.
+    paths: [Cargo.toml]
     tags: ["v*"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,8 +20,63 @@ defaults:
     # would pass its step.
     shell: bash
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      release: ${{ steps.pick.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A push to main that leaves the version alone, such as a Rune bump,
+      # releases nothing; one that moves it backwards fails.
+      - name: Pick the tag to release
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(yq -p toml -o yaml '.package.version' Cargo.toml)
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Cargo.toml's package version is '$version', not X.Y.Z."
+            exit 1
+          fi
+          # A tag pushed by hand must name this commit's version, checked here
+          # rather than after the Gates' macOS build.
+          if [ "$REF_TYPE" = tag ]; then
+            if [ "$REF_NAME" != "v$version" ]; then
+              echo "::error::The tag $REF_NAME does not match Cargo.toml's version $version."
+              exit 1
+            fi
+            printf 'tag=%s\nrelease=true\n' "$REF_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag=v$version
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2> "$RUNNER_TEMP/tag.err"; then
+            echo "$tag is already tagged, so there is nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! grep -q "HTTP 404" "$RUNNER_TEMP/tag.err"; then
+            cat "$RUNNER_TEMP/tag.err" >&2
+            exit 1
+          fi
+          # A failed listing fails the step; only finding no vX.Y.Z tag is fine.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name')
+          latest=$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" != "$tag" ]; then
+            echo "::error::Cargo.toml's version $version is older than the latest tag, $latest."
+            exit 1
+          fi
+          printf 'tag=%s\nrelease=true\n' "$tag" >> "$GITHUB_OUTPUT"
   gates:
     name: Gates
+    needs: version
+    if: needs.version.outputs.release == 'true'
     # The Gates build Rune, whose macOS backend only builds on macOS.
     runs-on: macos-latest
     timeout-minutes: 40
@@ -41,7 +103,12 @@ jobs:
         run: mise run check:test
   publish:
     name: Publish
-    needs: gates
+    needs: [version, gates]
+    # A merge and a hand-pushed tag for the same version publish in turn, and
+    # the second finds the release and stops.
+    concurrency:
+      group: release-${{ needs.version.outputs.tag }}
+      cancel-in-progress: false
     # codesign, plutil and ditto are macOS tools.
     runs-on: macos-latest
     timeout-minutes: 30
@@ -58,7 +125,7 @@ jobs:
       - name: Refuse a tag that is already released
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2> "$RUNNER_TEMP/released.err"; then
             echo "$TAG already has a published release." >&2
@@ -71,7 +138,7 @@ jobs:
       - name: Build Macbar.app.zip
         id: asset
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           zip=$(mise run release -- "$TAG" "$RUNNER_TEMP/release" | tail -n 1)
           {
@@ -80,15 +147,17 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # A draft first, addressed by its id: the release goes public only once
       # GitHub's digest of the zip, which dotfiles pins, matches the one built
-      # here, and a failed or cancelled run deletes the draft it made.
+      # here, and a failed or cancelled run deletes the draft it made. A merged
+      # bump has no tag yet: GitHub makes it at this commit on publishing, so a
+      # failed run leaves none, and GITHUB_TOKEN's tag starts no second run.
       - name: Create a draft release
         id: draft
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
-            -f tag_name="$TAG" -f name="$TAG" -F draft=true -F generate_release_notes=true \
+            -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name="$TAG" -F draft=true -F generate_release_notes=true \
             --jq '"id=\(.id)", "upload=\(.upload_url | split("{")[0])"' >> "$GITHUB_OUTPUT"
       - name: Upload Macbar.app.zip
         id: upload
