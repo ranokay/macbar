@@ -362,21 +362,27 @@ fn login_items(rows: &[DoctorRow]) -> Vec<Item> {
     let Some(row) = rows.iter().find(|row| row.id == "login") else {
         return Vec::new();
     };
-    let mut names: Vec<&String> = row.items.iter().collect();
-    names.sort_by_cached_key(|name| (name.to_lowercase(), (*name).clone()));
+    // Each name with its lowercased form, computed once for both the sort and
+    // the grouping.
+    let mut names: Vec<(String, &String)> = row
+        .items
+        .iter()
+        .map(|name| (name.to_lowercase(), name))
+        .collect();
+    names.sort();
     // One item per name, whatever its case, titled by the first spelling in
     // byte order. Every spelling stays a needle, since the row's detail can
     // name any of them.
-    let mut spellings: Vec<Vec<&String>> = Vec::new();
-    for name in names {
+    let mut spellings: Vec<(String, Vec<&String>)> = Vec::new();
+    for (lower, name) in names {
         match spellings.last_mut() {
-            Some(group) if group[0].to_lowercase() == name.to_lowercase() => group.push(name),
-            _ => spellings.push(vec![name]),
+            Some((last, group)) if *last == lower => group.push(name),
+            _ => spellings.push((lower, vec![name])),
         }
     }
     spellings
         .into_iter()
-        .map(|group| {
+        .map(|(_, group)| {
             let name = group[0];
             let mut item = Item::new(
                 Section::Services,
