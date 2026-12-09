@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Moves the Rune pin to the head of Rune's dev branch, then runs `cargo update`.
+# Every Rune line in Cargo.toml moves to the new rev, the [patch.crates-io]
+# list is rebuilt from Rune's own at that rev (Cargo does not inherit a git
+# dependency's patches), and the Rust release follows Rune's
+# rust-toolchain.toml in mise.toml and Cargo.toml's rust-version.
+# Usage: scripts/bump-rune [rev]; the rev defaults to dev's head.
+# Prints "rune OLD -> NEW", or "rune already at REV". Under GitHub Actions it
+# also writes changed, old, new, short (new's first 12 characters) and
+# toolchain to $GITHUB_OUTPUT.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+url=https://github.com/anomalyco/rune
+manifest=$root/Cargo.toml
+mise_toml=$root/mise.toml
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fail() {
+	printf 'bump-rune: %s\n' "$1" >&2
+	exit 1
+}
+
+output() {
+	if [ -n "${GITHUB_OUTPUT:-}" ]; then
+		printf '%s=%s\n' "$1" "$2" >>"$GITHUB_OUTPUT"
+	fi
+}
+
+# The keys of a TOML file's [patch.crates-io] table, one per line. Every
+# entry must be a one-line `key = { ... }` with a bare key: a quoted or dotted
+# key, a sub-table or a multi-line entry would be lost in the rebuild, so any
+# other line inside the table, and a second header, fail instead.
+patch_keys() {
+	awk -v file="$2" '
+		/^\[patch\.crates-io\./ { bad = bad "\n  " $0; next }
+		/^\[/ { on = ($0 == "[patch.crates-io]"); if (on) headers++; next }
+		!on || /^[[:space:]]*(#|$)/ { next }
+		/^[A-Za-z0-9_-]+[[:space:]]*=[[:space:]]*\{.*\}[[:space:]]*(#.*)?$/ { sub(/[[:space:]]*=.*/, ""); print; next }
+		{ bad = bad "\n  " $0 }
+		END {
+			if (headers > 1) { print "bump-rune: " file " has " headers " [patch.crates-io] tables" > "/dev/stderr"; exit 1 }
+			if (bad != "") { print "bump-rune: " file " has [patch.crates-io] entries this script cannot carry over:" bad > "/dev/stderr"; exit 1 }
+		}' "$1"
+}
+
+old=$(sed -n -E 's|^rune = \{ git = "'"$url"'", rev = "([0-9a-f]{40})" \}$|\1|p' "$manifest")
+[ -n "$old" ] || fail "Cargo.toml has no rune dependency pinned to a rev of $url"
+
+if [ $# -gt 0 ]; then
+	new=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+else
+	new=$(git ls-remote "$url" refs/heads/dev | cut -f1)
+	[ -n "$new" ] || fail "$url has no dev branch"
+fi
+[[ $new =~ ^[0-9a-f]{40}$ ]] || fail "not a full commit hash: ${new:-<empty>}"
+
+if [ "$new" = "$old" ]; then
+	printf 'rune already at %s\n' "$new"
+	output changed false
+	exit 0
+fi
+
+# Checked once there is a bump to make, before Rune's manifests are downloaded.
+[ -f "$root/Cargo.lock" ] || fail "Cargo.lock is missing; run cargo generate-lockfile first"
+command -v rustup >/dev/null || fail "rustup is missing; it installs Rune's Rust release (https://rustup.rs)"
+# The patch table must be the manifest's last, so everything after its header
+# can be rewritten. Cargo reads [patch] only as a top-level table.
+header=$(grep -n -x '\[patch.crates-io\]' "$manifest" | cut -d: -f1)
+[ -n "$header" ] || fail "Cargo.toml has no [patch.crates-io] table"
+[[ $header =~ ^[0-9]+$ ]] || fail "Cargo.toml has more than one [patch.crates-io] table"
+if tail -n "+$((header + 1))" "$manifest" | grep -q '^\['; then
+	fail "Cargo.toml has a table after [patch.crates-io]"
+fi
+
+raw=https://raw.githubusercontent.com/anomalyco/rune/$new
+fetch() {
+	# Retries cover timeouts, 5xx and refused connections; a 404 fails at once.
+	curl -fsSL --retry 3 --retry-connrefused --max-time 60 -o "$work/$1" "$raw/$1"
+}
+fetch Cargo.toml || fail "cannot read Rune's Cargo.toml at $new"
+fetch rust-toolchain.toml ||
+	fail "cannot read Rune's rust-toolchain.toml at $new"
+
+toolchain=$(sed -n -E 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' "$work/rust-toolchain.toml")
+[ -n "$toolchain" ] || fail "Rune's rust-toolchain.toml at $new names no X.Y.Z channel"
+patch_keys "$work/Cargo.toml" "Rune's Cargo.toml at $new" >"$work/keys"
+[ -s "$work/keys" ] || fail "Rune's Cargo.toml at $new has no [patch.crates-io] entries"
+# Rune patches each crate to a vendored path, which the rebuild turns into
+# Rune's git at the new rev; anything else on an entry would be dropped.
+odd=$(awk '
+	/^\[/ { on = ($0 == "[patch.crates-io]"); next }
+	!on || /^[[:space:]]*(#|$)/ { next }
+	{ line = $0; sub(/[[:space:]]*#.*$/, "", line); sub(/[[:space:]]+$/, "", line) }
+	line !~ /^[A-Za-z0-9_-]+[[:space:]]*=[[:space:]]*\{[[:space:]]*path[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*\}$/ { print "  " $0 }' "$work/Cargo.toml")
+[ -z "$odd" ] || fail "$(printf "Rune's patches at %s carry more than a path, which the rebuild would drop:\n%s" "$new" "$odd")"
+# The rebuild keeps only Rune's list, so a patch of macbar's own would vanish.
+patch_keys "$manifest" Cargo.toml >"$work/ours"
+# grep exits 1 when every key is Rune's, and 2 only when it fails.
+compared=0
+extra=$(grep -v -x -F -f "$work/keys" "$work/ours") || compared=$?
+[ "$compared" -le 1 ] || fail "cannot compare Cargo.toml's patches with Rune's"
+[ -z "$extra" ] || fail "Cargo.toml patches $(printf '%s' "$extra" | paste -sd ' ' -), which Rune at $new does not; move it by hand"
+# A shared key pinned anywhere but Rune at the old rev is macbar's own choice,
+# which the rebuild would overwrite.
+own=$(awk -v url="$url" -v rev="$old" -v start="$header" '
+	NR <= start || /^[[:space:]]*(#|$)/ { next }
+	{ line = $0; sub(/[[:space:]]*#.*$/, "", line); key = line; sub(/[[:space:]]*=.*/, "", key); gsub(/[[:space:]]/, "", line) }
+	line != key "={git=\"" url "\",rev=\"" rev "\"}" { print "  " $0 }' "$manifest")
+[ -z "$own" ] || fail "$(printf 'Cargo.toml patches these other than to Rune at %s; move them by hand:\n%s' "$old" "$own")"
+
+# rust-version takes Rune's release as X.Y, without the patch number mise.toml
+# pins; the sed leaves the patch table itself alone, since only the lines up to
+# its header pass through it.
+{
+	head -n "$header" "$manifest" | sed -E \
+		-e 's|^(rune[-_a-z0-9]* = \{ git = "'"$url"'", rev = )"'"$old"'"|\1"'"$new"'"|' \
+		-e 's|^rust-version = "[^"]*"$|rust-version = "'"${toolchain%.*}"'"|'
+	while read -r key; do
+		printf '%s = { git = "%s", rev = "%s" }\n' "$key" "$url" "$new"
+	done <"$work/keys"
+} >"$work/manifest"
+if grep -q "$old" "$work/manifest"; then
+	fail "Cargo.toml still names $old on a line this script does not rewrite"
+fi
+
+sed -E 's|^(rust = \{ version = )"[^"]*"|\1"'"$toolchain"'"|' "$mise_toml" >"$work/mise.toml"
+grep -q '^rust = { version = "'"$toolchain"'"' "$work/mise.toml" ||
+	fail "mise.toml has no rust = { version = ... } line to move"
+
+# From here a failure puts back all three files, so a half-made bump never
+# stays in the checkout.
+edited=("$manifest" "$mise_toml" "$root/Cargo.lock")
+for file in "${edited[@]}"; do
+	cp "$file" "$work/${file##*/}.orig"
+done
+# Every file gets its attempt even when one fails, and a failure keeps the
+# copies so nothing is lost.
+restore() {
+	local status=$? file kept=false
+	if [ "$status" -ne 0 ]; then
+		for file in "${edited[@]}"; do
+			if ! cp "$work/${file##*/}.orig" "$file"; then
+				printf 'bump-rune: could not put back %s; its original is in %s\n' "$file" "$work" >&2
+				kept=true
+			fi
+		done
+	fi
+	[ "$kept" = true ] || rm -rf "$work"
+}
+trap restore EXIT
+cp "$work/manifest" "$manifest"
+cp "$work/mise.toml" "$mise_toml"
+
+# Rune's toolchain, not whichever cargo is first on PATH: the resolver reads
+# rust-version, and the lock must match what the Gates build with.
+rustup toolchain install "$toolchain" --profile minimal >&2 ||
+	fail "rustup could not install Rust $toolchain, Rune's release at $new"
+rustup run "$toolchain" cargo update --manifest-path "$manifest" >&2 ||
+	fail "cargo update failed with Rust $toolchain at Rune $new"
+
+printf 'rune %s -> %s\n' "$old" "$new"
+output old "$old"
+output new "$new"
+output short "${new:0:12}"
+output toolchain "$toolchain"
+# Last, so a PR is opened only once every value it uses is written.
+output changed true

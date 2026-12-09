@@ -1,0 +1,79 @@
+name: Update Rune
+# Rune is pinned to one dev revision (dotfiles ADR 0020). Each week this moves
+# the pin to dev's head through scripts/bump-rune and keeps one rolling PR
+# open; the Gates on that PR decide whether it merges. The update GitHub App
+# authors the PR, not GITHUB_TOKEN, or the Gates never run on it.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+# The App token in `token:` carries the writes; GITHUB_TOKEN writes nothing.
+permissions:
+  contents: read
+concurrency:
+  group: update-rune
+  cancel-in-progress: false
+# The runner's default shell has no pipefail; bash here gets -eo pipefail.
+defaults:
+  run:
+    shell: bash
+jobs:
+  update:
+    # Moving the pin and resolving the lock builds nothing, so Linux will do.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A GITHUB_TOKEN-authored PR would never start the Gates. Fail loudly
+      # before spending a runner on an update nobody can merge. Only whether
+      # the key is set reaches the step.
+      - name: Require the update App
+        env:
+          UPDATE_APP_CLIENT_ID: ${{ vars.UPDATE_APP_CLIENT_ID }}
+          UPDATE_APP_KEY_SET: ${{ secrets.UPDATE_APP_PRIVATE_KEY != '' }}
+        run: |
+          status=0
+          if [ -z "$UPDATE_APP_CLIENT_ID" ]; then
+            echo "::error::The UPDATE_APP_CLIENT_ID repository variable is unset. Set the update App's client ID with: gh variable set UPDATE_APP_CLIENT_ID -R $GITHUB_REPOSITORY"
+            status=1
+          fi
+          if [ "$UPDATE_APP_KEY_SET" != true ]; then
+            echo "::error::The UPDATE_APP_PRIVATE_KEY secret is unset. Set the update App's private key with: gh secret set UPDATE_APP_PRIVATE_KEY -R $GITHUB_REPOSITORY < key.pem"
+            status=1
+          fi
+          exit "$status"
+      # A one-hour installation token, limited to what opening the PR needs.
+      # Minting it here also fails early when the App is not installed.
+      - name: Mint the update App's token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          client-id: ${{ vars.UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Move Rune to dev's head
+        id: bump
+        run: scripts/bump-rune
+      # Rune has not moved since the open PR, if any: leave it as it is.
+      - name: Open or update the Rune PR
+        if: steps.bump.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          # Commit through the API so GitHub signs it as the App's bot.
+          sign-commits: true
+          branch: ci/update-rune
+          delete-branch: true
+          add-paths: |
+            Cargo.toml
+            Cargo.lock
+            mise.toml
+          commit-message: Update Rune to ${{ steps.bump.outputs.short }}
+          title: Update Rune to ${{ steps.bump.outputs.short }}
+          body: |
+            Moves Rune's pinned `dev` revision from `${{ steps.bump.outputs.old }}` to `${{ steps.bump.outputs.new }}` ([changes](https://github.com/anomalyco/rune/compare/${{ steps.bump.outputs.old }}...${{ steps.bump.outputs.new }})), with the `[patch.crates-io]` list rebuilt from Rune's at the new revision, Rust ${{ steps.bump.outputs.toolchain }} from Rune's `rust-toolchain.toml`, and `cargo update`.
+
+            The Gates run on this PR because the update App authored it, and GitHub signed its commit. Merge by hand after they are green.
