@@ -13,16 +13,16 @@ use rune::{
     row, text,
 };
 use rune_kit::shell::{self, PaneState, RowStatus, Sidebar, SidebarRow, SplitView, Toolbar};
-use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, IconButton, IconButtonVariant, Kit, TextInput,
-    glyphs,
-};
+use rune_kit::{Badge, BadgeVariant, IconButton, IconButtonVariant, Kit, TextInput, glyphs};
 
 use crate::inventory::Inventory;
 use crate::mac::Reading;
 use crate::map::{self, Item, Section};
 use crate::place;
 use crate::report::{DoctorRow, Status, Verdict};
+
+mod detail;
+use detail::detail;
 
 /// Runs VS Code's `code` with these arguments and returns once it started.
 /// Given the app, it reports a later failure back through
@@ -424,139 +424,6 @@ fn tone(verdict: Verdict, k: &Kit) -> Color {
         Verdict::Warn => k.c.warning.icon,
         Verdict::Fail => k.c.danger.icon,
         Verdict::Unknown => k.c.info.icon,
-    }
-}
-
-fn detail(window: &Window, k: &Kit) -> El {
-    let c = &k.c;
-    let pane = col()
-        .key("detail")
-        .w_full()
-        .h_full()
-        .scroll(ScrollSpec::default())
-        .padding(16.0)
-        .gap(14.0);
-    let Some(item) = window.selected_item() else {
-        return pane.child(
-            text("Select an item to see where it is declared and why.")
-                .font(k.ty.body)
-                .color(c.text_muted)
-                .wrap(),
-        );
-    };
-    let field = |label: &str, value: &str| {
-        col()
-            .gap(2.0)
-            .child(text(label.to_owned()).font(k.ty.small).color(c.text_faint))
-            .child(
-                text(value.to_owned())
-                    .font(k.ty.ui)
-                    .color(c.text_base)
-                    .wrap()
-                    .selectable(true),
-            )
-    };
-    let mut pane = pane.child(
-        col()
-            .gap(4.0)
-            .child(
-                text(item.title.clone())
-                    .font(k.ty.body_medium)
-                    .color(c.text_base)
-                    .wrap(),
-            )
-            .child(
-                text(format!("{} › {}", item.section.title(), item.group))
-                    .font(k.ty.small)
-                    .color(c.text_muted),
-            ),
-    );
-    if let Some(finding) = &item.finding {
-        let state = match finding.status {
-            Verdict::Fail => &c.danger,
-            Verdict::Unknown => &c.info,
-            Verdict::Ok | Verdict::Warn => &c.warning,
-        };
-        pane = pane.child(
-            col()
-                .key("finding")
-                .gap(4.0)
-                .padding(10.0)
-                .radius(8.0)
-                .fill(state.bg)
-                .border(1.0, state.border)
-                .child(
-                    text(format!("mac doctor · {}", finding.id))
-                        .font(k.ty.small_medium)
-                        .color(state.fg),
-                )
-                .child(
-                    text(finding.detail.clone())
-                        .font(k.ty.small)
-                        .color(state.fg)
-                        .wrap(),
-                ),
-        );
-    }
-    if let Some(value) = &item.value {
-        pane = pane.child(field(value_label(item), value));
-    }
-    if let Some(source) = &item.source {
-        pane = pane.child(field("Source", source));
-    }
-    if let Some(why) = &item.why {
-        pane = pane.child(field("Why", why));
-    }
-    // A doctor row's detail is already its finding.
-    let repeated = item
-        .finding
-        .as_ref()
-        .is_some_and(|finding| item.description.as_ref() == Some(&finding.detail));
-    if let Some(description) = item.description.as_ref().filter(|_| !repeated) {
-        pane = pane.child(field("Description", description));
-    }
-    for (label, fact) in &item.facts {
-        pane = pane.child(field(label, fact));
-    }
-    if let Some(place) = item.place() {
-        pane = pane.child(field("Declared in", &place));
-    }
-    if item.section != Section::Status {
-        let at_line = place::code_args(&window.checkout, &item.origin)
-            .is_some_and(|args| args.first().is_some_and(|arg| arg == "--goto"));
-        let label = if at_line {
-            "Open in VS Code"
-        } else {
-            "Open file in VS Code"
-        };
-        pane = pane.child(
-            Button::new(label)
-                .variant(ButtonVariant::Outline)
-                .disabled(item.origin.file.is_none())
-                .on_press(Window::open_selected)
-                .build(k)
-                .key("open"),
-        );
-        if let Some(error) = &window.open_error {
-            pane = pane.child(
-                text(error.clone())
-                    .font(k.ty.small)
-                    .color(c.danger.fg)
-                    .wrap()
-                    .key("open-error"),
-            );
-        }
-    }
-    pane
-}
-
-fn value_label(item: &Item) -> &'static str {
-    match item.section {
-        Section::Status if item.key.starts_with("doctor") => "Verdict",
-        Section::Status => "Value",
-        Section::Apps | Section::Agents => "Version",
-        Section::Settings => "Value",
-        Section::Services => "Scope",
     }
 }
 
