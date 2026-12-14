@@ -114,6 +114,71 @@ exit 0"#,
     assert!(gone, "sleep {} still runs", held.trim());
 }
 
+/// Whether `pid` is gone within `within`.
+fn gone(pid: &str, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        let alive = Command::new("/bin/kill")
+            .args(["-0", pid])
+            .stderr(Stdio::null())
+            .status()
+            .expect("kill")
+            .success();
+        if !alive {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+#[test]
+fn a_command_that_ignores_sigterm_is_killed() {
+    let fake = FakeMac::new(
+        "stubborn",
+        r#"trap '' TERM
+echo "$$" > "$(dirname "$0")/stubborn.pid"
+while :; do sleep 1; done"#,
+    );
+    let failure = fake
+        .mac(Duration::from_secs(1))
+        .status()
+        .expect_err("timeout");
+    assert_eq!(failure.reason, "no answer after 1 s");
+    let pid = fs::read_to_string(fake.dir.join("stubborn.pid")).expect("pid");
+    assert!(
+        !gone(pid.trim(), Duration::from_secs(1)),
+        "SIGTERM alone stopped {}",
+        pid.trim()
+    );
+    assert!(
+        gone(pid.trim(), Duration::from_secs(6)),
+        "{} still runs after SIGKILL",
+        pid.trim()
+    );
+}
+
+#[test]
+fn output_held_open_by_something_ignoring_sigterm_is_killed() {
+    let fake = FakeMac::new(
+        "stubborn-held",
+        r#"(trap '' TERM; echo "$(sh -c 'echo $PPID')" > "$(dirname "$0")/held.pid"; while :; do sleep 1; done) &
+echo '{"prs":[],"commits_behind_main":0}'
+exit 0"#,
+    );
+    let failure = fake
+        .mac(Duration::from_secs(10))
+        .updates()
+        .expect_err("output still open");
+    assert_eq!(failure.reason, "output still open 1 s after it exited");
+    let pid = fs::read_to_string(fake.dir.join("held.pid")).expect("pid");
+    assert!(
+        gone(pid.trim(), Duration::from_secs(6)),
+        "{} still runs after SIGKILL",
+        pid.trim()
+    );
+}
+
 #[test]
 fn a_missing_checkout_runs_nothing() {
     let fake = FakeMac::new("missing", "exit 0");

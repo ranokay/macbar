@@ -11,6 +11,9 @@ use crate::inventory::{self, Inventory};
 use crate::report::{DoctorRow, Status, Updates};
 
 const OUTPUT_GRACE: Duration = Duration::from_secs(1);
+/// How long a stopped command's process group has to exit on SIGTERM before
+/// it is killed.
+const KILL_GRACE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subcommand {
@@ -96,7 +99,7 @@ impl Mac {
                 Ok(Some(status)) => break status,
                 Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
                 Ok(None) => {
-                    abandon(child);
+                    abandon(child, false, [stdout, stderr]);
                     return Err(fail(format!(
                         "no answer after {} s",
                         self.timeout.as_secs()
@@ -114,7 +117,7 @@ impl Mac {
                 // The pid of a reaped leader is not reused while its process
                 // group has members, so this reaches only what the command left
                 // running. https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html
-                abandon(child);
+                abandon(child, true, [stdout, stderr]);
                 return Err(fail(format!(
                     "output still open {} s after it exited",
                     OUTPUT_GRACE.as_secs()
@@ -158,7 +161,7 @@ pub fn interpret<T: DeserializeOwned>(
     }
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<io::Result<Vec<u8>>> {
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Reader {
     thread::spawn(move || {
         let mut bytes = Vec::new();
         if let Some(mut pipe) = pipe {
@@ -168,22 +171,41 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<io::Res
     })
 }
 
-fn abandon(mut child: Child) {
-    stop_group(child.id());
+type Reader = thread::JoinHandle<io::Result<Vec<u8>>>;
+
+/// Stops the command's process group with SIGTERM, then with SIGKILL if
+/// anything of it is left after `KILL_GRACE`, and reaps the leader.
+///
+/// While the leader is unreaped its pid, and so the group's id, cannot be
+/// reused, so the group is killed whether or not it already exited. Once the
+/// leader is `reaped`, the group is killed only while a reader is still
+/// waiting: something in the group still holds the output open, so the group
+/// still exists.
+fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
+    let leader = child.id();
+    signal_group(leader, "TERM");
     thread::spawn(move || {
+        thread::sleep(KILL_GRACE);
+        if !reaped || readers.iter().any(|reader| !reader.is_finished()) {
+            signal_group(leader, "KILL");
+        }
         if let Err(err) = child.wait() {
             eprintln!("macbar: waiting for a stopped mac command failed: {err}");
         }
     });
 }
 
-fn stop_group(leader: u32) {
+/// Sends `signal` to the process group `leader` leads. A group that already
+/// exited is not an error: a SIGKILL that finds nothing to kill is the
+/// expected end.
+fn signal_group(leader: u32, signal: &str) {
     let result = Command::new("/bin/kill")
-        .args(["-TERM", "--", &format!("-{leader}")])
+        .args([&format!("-{signal}"), "--", &format!("-{leader}")])
+        .stderr(Stdio::null())
         .status();
     match result {
-        Ok(status) if status.success() => {}
-        Ok(status) => eprintln!("macbar: stopping process group {leader} failed: {status}"),
-        Err(err) => eprintln!("macbar: stopping process group {leader} failed: {err}"),
+        Ok(status) if status.success() || signal == "KILL" => {}
+        Ok(status) => eprintln!("macbar: SIG{signal} to process group {leader} failed: {status}"),
+        Err(err) => eprintln!("macbar: SIG{signal} to process group {leader} failed: {err}"),
     }
 }

@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use macbar::mac::{Subcommand, interpret};
-use macbar::menu::{self, Action, Entry, terminal_action, terminal_command};
+use macbar::mac::{Failure, Subcommand, interpret};
+use macbar::menu::{self, Action, Entry, WIDTH, terminal_action, terminal_command};
 use macbar::signals::{Light, Signals, newly_failing};
 
 fn fixture(scenario: &str, subcommand: Subcommand) -> (Option<i32>, Vec<u8>, Vec<u8>) {
@@ -151,7 +151,7 @@ fn commits_not_applied_and_a_passing_update_pr_are_something_to_do() {
     assert!(!enabled, "a checkout level with GitHub has nothing to pull");
     let (pr, enabled) = action(
         &menu,
-        "#89 Update llm-agents and the pinned mise, hk and Periphery Pro… — passing",
+        "#89 Update llm-agents and the pinned mise, hk… — passing",
     );
     assert_eq!(
         pr,
@@ -266,10 +266,13 @@ fn a_failed_command_or_an_unknown_doctor_row_is_cant_tell() {
     );
     let labels = labels(&menu::build(&signals, now()));
     assert_eq!(labels[0], "Can't tell");
-    assert!(
-        labels.contains(
-            &"Update PRs: can't tell (exit 2: mac updates: gh is not signed in)".to_owned()
-        )
+    let failed = labels
+        .iter()
+        .position(|label| label == "Update PRs: can't tell")
+        .expect("a can't tell line");
+    assert_eq!(
+        labels[failed + 1],
+        "  exit 2: mac updates: gh is not signed in"
     );
     assert!(labels.contains(&"Not applied from HEAD: unknown (no recorded commit)".to_owned()));
     assert!(labels.contains(&"Not applied from main: unknown (mac updates failed)".to_owned()));
@@ -335,4 +338,43 @@ fn a_picked_menu_id_names_its_action() {
         assert_eq!(Action::from_id(&action.id()), Some(action));
     }
     assert_eq!(Action::from_id("info.3"), None);
+}
+
+#[test]
+fn no_label_is_wider_than_the_menu_and_a_long_error_keeps_its_text() {
+    let reason = "exit 2: error: expectations at /Users/ranokay/.config/mac/expected.json \
+                  are incomplete; run mac apply https://github.com/ranokay/dotfiles/blob/main/docs/a-very-long-path-that-has-no-spaces-in-it.md";
+    let mut signals = signals("todo");
+    signals.doctor = Some(Err(Failure {
+        subcommand: Subcommand::Doctor,
+        reason: reason.to_owned(),
+    }));
+    let menu = menu::build(&signals, now());
+    let labels = labels(&menu);
+    for label in &labels {
+        assert!(
+            label.trim_start().chars().count() <= WIDTH,
+            "{label} is wider than {WIDTH}"
+        );
+    }
+    let doctor = menu
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Submenu { label, entries } if label == "Doctor: can't tell" => Some(entries),
+            _ => None,
+        })
+        .expect("doctor's can't tell submenu");
+    let text: String = doctor
+        .iter()
+        .map(|entry| match entry {
+            Entry::Info(line) => line.clone(),
+            other => panic!("{other:?} in the reason"),
+        })
+        .collect();
+    assert_eq!(text.replace(' ', ""), reason.replace(' ', ""));
+    let pr = labels
+        .iter()
+        .find(|label| label.starts_with("#89 "))
+        .expect("the update PR");
+    assert!(pr.ends_with("… — passing"), "{pr}");
 }
