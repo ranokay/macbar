@@ -1,45 +1,13 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use macbar::mac::{Failure, Mac, Subcommand, interpret};
+use macbar::mac::{Failure, Subcommand, interpret};
 use macbar::report::{Updates, Verdict};
 
-struct FakeMac {
-    dir: PathBuf,
-}
+mod common;
 
-impl FakeMac {
-    fn new(name: &str, script: &str) -> Self {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("mac-{name}"));
-        if dir.exists() {
-            fs::remove_dir_all(&dir).expect("clear scratch");
-        }
-        fs::create_dir_all(dir.join("checkout")).expect("checkout");
-        let program = dir.join("mac");
-        fs::write(&program, format!("#!/bin/sh\n{script}\n")).expect("script");
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("chmod");
-        FakeMac { dir }
-    }
-
-    fn mac(&self, timeout: Duration) -> Mac {
-        Mac {
-            program: self.dir.join("mac"),
-            checkout: self.dir.join("checkout"),
-            timeout,
-        }
-    }
-}
-
-impl Drop for FakeMac {
-    fn drop(&mut self) {
-        if let Err(err) = fs::remove_dir_all(&self.dir) {
-            eprintln!("could not remove {}: {err}", self.dir.display());
-        }
-    }
-}
+use common::FakeMac;
 
 #[test]
 fn findings_exit_1_with_a_document() {
@@ -112,6 +80,71 @@ exit 0"#,
             .success()
     });
     assert!(gone, "sleep {} still runs", held.trim());
+}
+
+/// Whether `pid` is gone within `within`.
+fn gone(pid: &str, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        let alive = Command::new("/bin/kill")
+            .args(["-0", pid])
+            .stderr(Stdio::null())
+            .status()
+            .expect("kill")
+            .success();
+        if !alive {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+#[test]
+fn a_command_that_ignores_sigterm_is_killed() {
+    let fake = FakeMac::new(
+        "stubborn",
+        r#"trap '' TERM
+echo "$$" > "$(dirname "$0")/stubborn.pid"
+while :; do sleep 1; done"#,
+    );
+    let failure = fake
+        .mac(Duration::from_secs(1))
+        .status()
+        .expect_err("timeout");
+    assert_eq!(failure.reason, "no answer after 1 s");
+    let pid = fs::read_to_string(fake.dir.join("stubborn.pid")).expect("pid");
+    assert!(
+        !gone(pid.trim(), Duration::from_secs(1)),
+        "SIGTERM alone stopped {}",
+        pid.trim()
+    );
+    assert!(
+        gone(pid.trim(), Duration::from_secs(6)),
+        "{} still runs after SIGKILL",
+        pid.trim()
+    );
+}
+
+#[test]
+fn output_held_open_by_something_ignoring_sigterm_is_killed() {
+    let fake = FakeMac::new(
+        "stubborn-held",
+        r#"(trap '' TERM; echo "$(sh -c 'echo $PPID')" > "$(dirname "$0")/held.pid"; while :; do sleep 1; done) &
+echo '{"prs":[],"commits_behind_main":0}'
+exit 0"#,
+    );
+    let failure = fake
+        .mac(Duration::from_secs(10))
+        .updates()
+        .expect_err("output still open");
+    assert_eq!(failure.reason, "output still open 1 s after it exited");
+    let pid = fs::read_to_string(fake.dir.join("held.pid")).expect("pid");
+    assert!(
+        gone(pid.trim(), Duration::from_secs(6)),
+        "{} still runs after SIGKILL",
+        pid.trim()
+    );
 }
 
 #[test]

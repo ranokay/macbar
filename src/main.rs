@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use macbar::icon;
-use macbar::mac::{Failure, Mac, Reading, Subcommand};
+use macbar::mac::{self, Failure, Mac, Reading, Subcommand};
 use macbar::menu::{self, Action, Entry};
 use macbar::place;
 use macbar::report::{DoctorRow, Status, Updates};
@@ -454,11 +454,12 @@ fn post(id: &str, title: &str, body: &str) {
 /// missing `code` fails here; one that exits non-zero is reported to the
 /// window when it does, so the UI never waits on it.
 fn open_in_code(args: &[OsString], app: Option<AppHandle<Window>>) -> io::Result<()> {
-    let mut child = Command::new("code")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()?;
+    let mut child = mac::spawn(
+        Command::new("code")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null()),
+    )?;
     let args = args.to_vec();
     thread::spawn(move || {
         let error = match child.wait() {
@@ -478,7 +479,8 @@ fn open_in_code(args: &[OsString], app: Option<AppHandle<Window>>) -> io::Result
 /// to run by hand, instead of failing silently.
 fn open(url: String) {
     thread::spawn(move || {
-        let error = match Command::new("/usr/bin/open").arg(&url).status() {
+        let opened = mac::spawn(Command::new("/usr/bin/open").arg(&url));
+        let error = match opened.and_then(|mut child| child.wait()) {
             Ok(status) if status.success() => return,
             Ok(status) => status.to_string(),
             Err(err) => err.to_string(),
