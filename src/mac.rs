@@ -173,21 +173,36 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Reader {
 
 type Reader = thread::JoinHandle<io::Result<Vec<u8>>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Signal {
+    Term,
+    Kill,
+}
+
+impl Signal {
+    fn name(self) -> &'static str {
+        match self {
+            Signal::Term => "TERM",
+            Signal::Kill => "KILL",
+        }
+    }
+}
+
 /// Stops the command's process group with SIGTERM, then with SIGKILL if
 /// anything of it is left after `KILL_GRACE`, and reaps the leader.
 ///
 /// While the leader is unreaped its pid, and so the group's id, cannot be
 /// reused, so the group is killed whether or not it already exited. Once the
 /// leader is `reaped`, the group is killed only while a reader is still
-/// waiting: something in the group still holds the output open, so the group
-/// still exists.
+/// waiting, checked just before the signal: something still holds the
+/// output open, so the group has not ended.
 fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
     let leader = child.id();
-    signal_group(leader, "TERM");
+    signal_group(leader, Signal::Term);
     thread::spawn(move || {
         thread::sleep(KILL_GRACE);
         if !reaped || readers.iter().any(|reader| !reader.is_finished()) {
-            signal_group(leader, "KILL");
+            signal_group(leader, Signal::Kill);
         }
         if let Err(err) = child.wait() {
             eprintln!("macbar: waiting for a stopped mac command failed: {err}");
@@ -195,17 +210,29 @@ fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
     });
 }
 
-/// Sends `signal` to the process group `leader` leads. A group that already
-/// exited is not an error: a SIGKILL that finds nothing to kill is the
-/// expected end.
-fn signal_group(leader: u32, signal: &str) {
+/// Sends `signal` to the process group `leader` leads. A SIGKILL that finds
+/// no process is the expected end of a group that exited on SIGTERM; any
+/// other failure is logged with `kill`'s own message.
+fn signal_group(leader: u32, signal: Signal) {
     let result = Command::new("/bin/kill")
-        .args([&format!("-{signal}"), "--", &format!("-{leader}")])
-        .stderr(Stdio::null())
-        .status();
+        .args([&format!("-{}", signal.name()), "--", &format!("-{leader}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output();
+    let name = signal.name();
     match result {
-        Ok(status) if status.success() || signal == "KILL" => {}
-        Ok(status) => eprintln!("macbar: SIG{signal} to process group {leader} failed: {status}"),
-        Err(err) => eprintln!("macbar: SIG{signal} to process group {leader} failed: {err}"),
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            let message = String::from_utf8_lossy(&output.stderr);
+            let gone = message.contains("No such process");
+            if !(gone && signal == Signal::Kill) {
+                eprintln!(
+                    "macbar: SIG{name} to process group {leader} failed: {}: {}",
+                    output.status,
+                    message.trim()
+                );
+            }
+        }
+        Err(err) => eprintln!("macbar: SIG{name} to process group {leader} failed: {err}"),
     }
 }

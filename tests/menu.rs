@@ -378,3 +378,22 @@ fn no_label_is_wider_than_the_menu_and_a_long_error_keeps_its_text() {
         .expect("the update PR");
     assert!(pr.ends_with("… — passing"), "{pr}");
 }
+
+#[test]
+fn a_word_exactly_as_wide_as_the_menu_gets_a_line_of_its_own() {
+    let word = "x".repeat(WIDTH);
+    let mut signals = signals("clear");
+    signals.status = Some(Err(Failure {
+        subcommand: Subcommand::Status,
+        reason: format!("exit 2: {word} after"),
+    }));
+    let labels = labels(&menu::build(&signals, now()));
+    let at = labels
+        .iter()
+        .position(|label| label == "Status: can't tell")
+        .expect("status's can't tell submenu");
+    assert_eq!(
+        labels[at + 1..at + 4],
+        ["  exit 2:", format!("  {word}").as_str(), "  after"]
+    );
+}
