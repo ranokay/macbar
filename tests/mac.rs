@@ -1,45 +1,13 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use macbar::mac::{Failure, Mac, Subcommand, interpret};
+use macbar::mac::{Failure, Subcommand, interpret};
 use macbar::report::{Updates, Verdict};
 
-struct FakeMac {
-    dir: PathBuf,
-}
+mod common;
 
-impl FakeMac {
-    fn new(name: &str, script: &str) -> Self {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("mac-{name}"));
-        if dir.exists() {
-            fs::remove_dir_all(&dir).expect("clear scratch");
-        }
-        fs::create_dir_all(dir.join("checkout")).expect("checkout");
-        let program = dir.join("mac");
-        fs::write(&program, format!("#!/bin/sh\n{script}\n")).expect("script");
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("chmod");
-        FakeMac { dir }
-    }
-
-    fn mac(&self, timeout: Duration) -> Mac {
-        Mac {
-            program: self.dir.join("mac"),
-            checkout: self.dir.join("checkout"),
-            timeout,
-        }
-    }
-}
-
-impl Drop for FakeMac {
-    fn drop(&mut self) {
-        if let Err(err) = fs::remove_dir_all(&self.dir) {
-            eprintln!("could not remove {}: {err}", self.dir.display());
-        }
-    }
-}
+use common::FakeMac;
 
 #[test]
 fn findings_exit_1_with_a_document() {

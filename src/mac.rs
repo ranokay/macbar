@@ -2,6 +2,7 @@ use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,20 @@ const OUTPUT_GRACE: Duration = Duration::from_secs(1);
 /// How long a stopped command's process group has to exit on SIGTERM before
 /// it is killed.
 const KILL_GRACE: Duration = Duration::from_secs(3);
+
+/// Held while macbar starts a process; see `spawn`.
+static SPAWNING: Mutex<()> = Mutex::new(());
+
+/// Starts `command`, one spawn at a time across the process. macOS has no
+/// `pipe2`, so std opens a pipe and marks it close-on-exec in two steps, and
+/// a child another thread starts between them inherits the pipe: its reader
+/// then waits for that child too. std closes a spawn's child-side ends
+/// before `spawn` returns, so with one spawn at a time no child inherits
+/// another's pipe. https://github.com/rust-lang/rust/blob/main/library/std/src/sys/pipe/unix.rs
+pub fn spawn(command: &mut Command) -> io::Result<Child> {
+    let _spawning = SPAWNING.lock().unwrap_or_else(PoisonError::into_inner);
+    command.spawn()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subcommand {
@@ -82,15 +97,16 @@ impl Mac {
         if !self.checkout.is_dir() {
             return Err(fail(format!("{} is missing", self.checkout.display())));
         }
-        let mut child = Command::new(&self.program)
-            .args([subcommand.name(), "--json"])
-            .current_dir(&self.checkout)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()
-            .map_err(|err| fail(format!("{} did not start: {err}", self.program.display())))?;
+        let mut child = spawn(
+            Command::new(&self.program)
+                .args([subcommand.name(), "--json"])
+                .current_dir(&self.checkout)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .process_group(0),
+        )
+        .map_err(|err| fail(format!("{} did not start: {err}", self.program.display())))?;
         let stdout = drain(child.stdout.take());
         let stderr = drain(child.stderr.take());
         let deadline = Instant::now() + self.timeout;
@@ -214,12 +230,14 @@ fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
 /// no process is the expected end of a group that exited on SIGTERM; any
 /// other failure is logged with `kill`'s own message.
 fn signal_group(leader: u32, signal: Signal) {
-    let result = Command::new("/bin/kill")
-        .args([&format!("-{}", signal.name()), "--", &format!("-{leader}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output();
     let name = signal.name();
+    let result = spawn(
+        Command::new("/bin/kill")
+            .args([&format!("-{name}"), "--", &format!("-{leader}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped()),
+    )
+    .and_then(Child::wait_with_output);
     match result {
         Ok(output) if output.status.success() => {}
         Ok(output) => {
