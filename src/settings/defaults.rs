@@ -3,12 +3,9 @@
 use std::path::PathBuf;
 
 use super::{
-    AbsolutePath, Actions, Checks, ClickOpens, DEFAULT_DECLARED_IN, Editor, EditorKind, IconStyle,
+    Actions, Checks, ClickOpens, DEFAULT_DECLARED_IN, Editor, EditorCommand, EditorKind, IconStyle,
     Launch, NonEmpty, Notify, RelativePath, Settings,
 };
-
-const WARP_PREFIX: &str = "warp://tab_config/mac_";
-const WARP_SUFFIX: &str = "?new_window=true";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -18,10 +15,9 @@ impl Default for Settings {
             notify: Notify::default(),
             terminal: NonEmpty::trusted("Warp"),
             actions: Actions::default(),
-            // `code` on PATH is the one default command that is not absolute.
             editor: Editor {
                 kind: EditorKind::Vscode,
-                command: AbsolutePath::unvalidated("code"),
+                command: EditorCommand::OnPath(NonEmpty::trusted("code")),
             },
             icon: IconStyle::Template,
         }
@@ -55,7 +51,7 @@ impl Default for Actions {
 impl Launch {
     fn warp(name: &str) -> Launch {
         Launch::Open(NonEmpty::trusted(format!(
-            "{WARP_PREFIX}{name}{WARP_SUFFIX}"
+            "warp://tab_config/mac_{name}?new_window=true"
         )))
     }
 }

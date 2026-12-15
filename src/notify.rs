@@ -133,15 +133,19 @@ impl Notifier {
 fn doctor_notice(
     signals: &Signals,
     new_ids: &[String],
-    id: &'static str,
+    notice_id: &'static str,
     title: &'static str,
     verb: &'static str,
 ) -> Notice {
     let body = match new_ids {
-        [id] => detail(signals, id).unwrap_or_else(|| format!("{id} {verb}")),
+        [finding] => detail(signals, finding).unwrap_or_else(|| format!("{finding} {verb}")),
         many => format!("{} {verb}", many.join(", ")),
     };
-    Notice { id, title, body }
+    Notice {
+        id: notice_id,
+        title,
+        body,
+    }
 }
 
 fn detail(signals: &Signals, id: &str) -> Option<String> {

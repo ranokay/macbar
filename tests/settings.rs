@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use macbar::settings::{
-    AbsolutePath, Argv, ClickOpens, EditorKind, GithubMinutes, IconStyle, Launch, MacMinutes,
-    NonEmpty, QuietHours, RelativePath, Settings, TimeOfDay,
+    AbsolutePath, Argv, ClickOpens, EditorCommand, EditorKind, GithubMinutes, IconStyle, Launch,
+    MacMinutes, NonEmpty, QuietHours, RelativePath, Settings, TimeOfDay,
 };
 use serde_json::{Value, json};
 
@@ -51,11 +51,14 @@ fn invalid(mutate: impl FnOnce(&mut Value), field: &str) {
 fn the_contract_parses_into_every_field() {
     let settings = parse(&valid()).expect("the fixture is valid");
     assert_eq!(settings.declared_in.to_string(), "modules/home/macbar.nix");
-    assert_eq!(settings.checks.mac_minutes.minutes(), 15);
-    assert_eq!(settings.checks.github_minutes.minutes(), 30);
-    assert_eq!(settings.checks.mac_interval(), Duration::from_secs(15 * 60));
+    assert_eq!(settings.checks.mac_minutes, MacMinutes::Fifteen);
+    assert_eq!(settings.checks.github_minutes, GithubMinutes::Thirty);
     assert_eq!(
-        settings.checks.github_interval(),
+        settings.checks.mac_minutes.duration(),
+        Duration::from_secs(15 * 60)
+    );
+    assert_eq!(
+        settings.checks.github_minutes.duration(),
         Duration::from_secs(30 * 60)
     );
     assert!(settings.notify.doctor_fails);
@@ -97,8 +100,8 @@ fn the_contract_parses_into_every_field() {
 fn without_a_file_the_defaults_are_exact() {
     let settings = Settings::default();
     assert_eq!(settings.declared_in, relative("modules/home/macbar.nix"));
-    assert_eq!(settings.checks.mac_minutes.minutes(), 15);
-    assert_eq!(settings.checks.github_minutes.minutes(), 30);
+    assert_eq!(settings.checks.mac_minutes, MacMinutes::Fifteen);
+    assert_eq!(settings.checks.github_minutes, GithubMinutes::Thirty);
     assert!(settings.notify.doctor_fails);
     assert!(!settings.notify.doctor_warns);
     assert!(!settings.notify.update_passing);
@@ -118,6 +121,10 @@ fn without_a_file_the_defaults_are_exact() {
         );
     }
     assert_eq!(settings.editor.kind, EditorKind::Vscode);
+    assert_eq!(
+        settings.editor.command,
+        EditorCommand::OnPath(non_empty("code"))
+    );
     assert_eq!(settings.editor.command.as_path(), Path::new("code"));
     assert_eq!(settings.icon, IconStyle::Template);
 }
@@ -313,7 +320,7 @@ fn unknown_and_missing_fields_are_rejected() {
     );
     let missing = r#"{"declared_in":"x"}"#;
     let error = Settings::parse(missing).expect_err("missing fields");
-    assert!(error.contains("missing field"), "{error}");
+    assert!(error.contains("missing field `checks`"), "{error}");
     invalid(
         |v| {
             v["notify"]["doctor_fails"] = json!(1);

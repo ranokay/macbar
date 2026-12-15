@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use crate::mac::{Failure, Reading};
 use crate::report::{Checks, DoctorRow, Verdict};
-use crate::settings::{Actions, Launch, Settings};
+use crate::settings::{Launch, Settings};
 use crate::signals::{Light, Signals, VerdictCounts, count};
 
 /// The most characters any label holds. An `NSMenu` is as wide as its widest
@@ -133,17 +133,6 @@ impl ActionName {
             ActionName::Pull => "Pull and apply runs",
             ActionName::Diff => "Show diff runs",
             ActionName::Doctor => "Doctor runs",
-        }
-    }
-}
-
-impl Actions {
-    pub fn get(&self, name: ActionName) -> &Launch {
-        match name {
-            ActionName::Apply => &self.apply,
-            ActionName::Pull => &self.pull,
-            ActionName::Diff => &self.diff,
-            ActionName::Doctor => &self.doctor,
         }
     }
 }

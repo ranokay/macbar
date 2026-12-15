@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use macbar::report::Status;
-use macbar::settings::{AbsolutePath, Editor, EditorKind, RelativePath, Settings};
+use macbar::settings::{Editor, EditorCommand, EditorKind, RelativePath, Settings};
 use macbar::window::{self, Page, SettingsTab, Window};
 use rune::{Env, Runtime};
 
@@ -173,7 +173,7 @@ fn edit_opens_the_declaring_file_in_the_configured_editor() {
         RelativePath::try_from(PathBuf::from("hosts/mac.nix")).expect("relative path");
     custom.editor = Editor {
         kind: EditorKind::Zed,
-        command: AbsolutePath::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
+        command: EditorCommand::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
             .expect("absolute path"),
     };
     let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));

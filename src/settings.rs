@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::menu::ActionName;
+
 mod defaults;
-mod display;
 
 pub const DEFAULT_DECLARED_IN: &str = "modules/home/macbar.nix";
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -28,11 +29,10 @@ impl Settings {
     pub fn parse(text: &str) -> Result<Settings, String> {
         let mut deserializer = serde_json::Deserializer::from_str(text);
         serde_path_to_error::deserialize(&mut deserializer).map_err(|err| {
-            let path = err.path().to_string();
-            if path.is_empty() {
+            if err.path().iter().next().is_none() {
                 err.inner().to_string()
             } else {
-                format!("{path}: {}", err.inner())
+                format!("{}: {}", err.path(), err.inner())
             }
         })
     }
@@ -53,8 +53,8 @@ impl AbsolutePath {
         &self.0
     }
 
-    fn unvalidated(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
+    fn into_path(self) -> PathBuf {
+        self.0
     }
 }
 
@@ -130,67 +130,63 @@ pub struct Checks {
     pub github_minutes: GithubMinutes,
 }
 
-impl Checks {
-    pub fn mac_interval(self) -> Duration {
-        self.mac_minutes.duration()
-    }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "u64")]
+#[repr(u64)]
+pub enum MacMinutes {
+    Five = 5,
+    #[default]
+    Fifteen = 15,
+    Thirty = 30,
+}
 
-    pub fn github_interval(self) -> Duration {
-        self.github_minutes.duration()
+impl MacMinutes {
+    pub fn duration(self) -> Duration {
+        Duration::from_secs(self as u64 * 60)
     }
 }
 
-macro_rules! minutes_enum {
-    ($name:ident, $default:ident, [$($value:literal => $variant:ident),+ $(,)?], $expected:literal) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-        #[serde(try_from = "u64")]
-        pub enum $name {
-            $($variant),+
+impl TryFrom<u64> for MacMinutes {
+    type Error = String;
+
+    fn try_from(value: u64) -> Result<Self, String> {
+        match value {
+            5 => Ok(Self::Five),
+            15 => Ok(Self::Fifteen),
+            30 => Ok(Self::Thirty),
+            other => Err(format!("expected 5, 15 or 30, got {other}")),
         }
-
-        impl Default for $name {
-            fn default() -> Self {
-                Self::$default
-            }
-        }
-
-        impl $name {
-            pub fn minutes(self) -> u64 {
-                match self {
-                    $(Self::$variant => $value),+
-                }
-            }
-
-            pub fn duration(self) -> Duration {
-                Duration::from_secs(self.minutes() * 60)
-            }
-        }
-
-        impl TryFrom<u64> for $name {
-            type Error = String;
-
-            fn try_from(value: u64) -> Result<Self, String> {
-                match value {
-                    $($value => Ok(Self::$variant),)+
-                    other => Err(format!("expected {}, got {other}", $expected)),
-                }
-            }
-        }
-    };
+    }
 }
 
-minutes_enum!(
-    MacMinutes,
-    Fifteen,
-    [5 => Five, 15 => Fifteen, 30 => Thirty],
-    "5, 15 or 30"
-);
-minutes_enum!(
-    GithubMinutes,
-    Thirty,
-    [15 => Fifteen, 30 => Thirty, 60 => Sixty],
-    "15, 30 or 60"
-);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "u64")]
+#[repr(u64)]
+pub enum GithubMinutes {
+    Fifteen = 15,
+    #[default]
+    Thirty = 30,
+    Sixty = 60,
+}
+
+impl GithubMinutes {
+    pub fn duration(self) -> Duration {
+        Duration::from_secs(self as u64 * 60)
+    }
+}
+
+impl TryFrom<u64> for GithubMinutes {
+    type Error = String;
+
+    fn try_from(value: u64) -> Result<Self, String> {
+        match value {
+            15 => Ok(Self::Fifteen),
+            30 => Ok(Self::Thirty),
+            60 => Ok(Self::Sixty),
+            other => Err(format!("expected 15, 30 or 60, got {other}")),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -264,15 +260,11 @@ impl QuietHours {
     /// Whether `time` falls in `[from, to)`. A window whose end is before its
     /// start crosses midnight; equal ends make an empty window.
     pub fn contains(self, time: TimeOfDay) -> bool {
-        let from = self.from.minutes();
-        let to = self.to.minutes();
-        let now = time.minutes();
-        if from == to {
-            false
-        } else if from < to {
+        let (from, to, now) = (self.from.minutes(), self.to.minutes(), time.minutes());
+        if from < to {
             (from..to).contains(&now)
         } else {
-            now >= from || now < to
+            from > to && (now >= from || now < to)
         }
     }
 }
@@ -292,10 +284,35 @@ pub enum EditorKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "PathBuf")]
+pub enum EditorCommand {
+    /// The default `code` looked up on PATH.
+    OnPath(NonEmpty),
+    Absolute(AbsolutePath),
+}
+
+impl EditorCommand {
+    pub fn as_path(&self) -> &Path {
+        match self {
+            Self::OnPath(value) => Path::new(value.as_str()),
+            Self::Absolute(path) => path.as_path(),
+        }
+    }
+}
+
+impl TryFrom<PathBuf> for EditorCommand {
+    type Error = String;
+
+    fn try_from(path: PathBuf) -> Result<Self, String> {
+        Ok(Self::Absolute(AbsolutePath::try_from(path)?))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Editor {
     pub kind: EditorKind,
-    pub command: AbsolutePath,
+    pub command: EditorCommand,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -305,6 +322,17 @@ pub struct Actions {
     pub pull: Launch,
     pub diff: Launch,
     pub doctor: Launch,
+}
+
+impl Actions {
+    pub fn get(&self, name: ActionName) -> &Launch {
+        match name {
+            ActionName::Apply => &self.apply,
+            ActionName::Pull => &self.pull,
+            ActionName::Diff => &self.diff,
+            ActionName::Doctor => &self.doctor,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -331,10 +359,7 @@ impl TryFrom<Vec<String>> for Argv {
         let Some(program) = argv.next() else {
             return Err("must not be empty".to_owned());
         };
-        let program = PathBuf::from(program);
-        if !program.is_absolute() {
-            return Err(format!("program {program:?} must be an absolute path"));
-        }
+        let program = AbsolutePath::try_from(PathBuf::from(program))?.into_path();
         Ok(Argv {
             program,
             args: argv.collect(),

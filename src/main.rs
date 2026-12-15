@@ -314,8 +314,8 @@ fn refresh(
     receiver: Receiver<Message>,
 ) {
     let mut schedule = Schedule::new(
-        settings.checks.mac_interval(),
-        settings.checks.github_interval(),
+        settings.checks.mac_minutes.duration(),
+        settings.checks.github_minutes.duration(),
     );
     let mut notifier = Notifier::new(settings.notify);
     let mut running = Due::default();

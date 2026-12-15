@@ -7,7 +7,7 @@ use macbar::map::{self, Item, Section};
 use macbar::place;
 use macbar::place::EditorArgs;
 use macbar::report::{DoctorRow, Status, Verdict};
-use macbar::settings::{AbsolutePath, Editor, EditorKind, Settings};
+use macbar::settings::{Editor, EditorCommand, EditorKind, Settings};
 use macbar::window::{self, Window};
 use rune::{Env, Runtime};
 
@@ -355,7 +355,7 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
 
     let zed = Editor {
         kind: EditorKind::Zed,
-        command: AbsolutePath::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
+        command: EditorCommand::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
             .expect("absolute command"),
     };
     assert_eq!(
