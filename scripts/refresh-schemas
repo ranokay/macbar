@@ -29,21 +29,30 @@ for name in "${schemas[@]}"; do
 done
 
 # Build the new copy beside the old one, then swap it in with the old one set
-# aside, so a failed run leaves the committed schemas in place.
+# aside, so a failed run leaves the committed schemas in place. A run that could
+# not restore them left them in tests/schemas.old: put them back before this
+# run clears that name.
 printf '%s\n' "$sha" >"$work/schemas/SOURCE"
-rm -rf "$root/tests/schemas.new" "$root/tests/schemas.old"
-cp -R "$work/schemas" "$root/tests/schemas.new" ||
-	fail "cannot copy the schemas into tests/schemas.new"
-if [[ -e $root/tests/schemas ]]; then
-	mv "$root/tests/schemas" "$root/tests/schemas.old" ||
-		fail "cannot set tests/schemas aside"
+dest="$root/tests/schemas"
+new="$dest.new"
+old="$dest.old"
+if [[ -e "$old" && ! -e "$dest" ]]; then
+	mv "$old" "$dest" || fail "cannot restore tests/schemas from tests/schemas.old"
 fi
-if ! mv "$root/tests/schemas.new" "$root/tests/schemas"; then
-	if [[ -e $root/tests/schemas.old ]]; then
-		mv "$root/tests/schemas.old" "$root/tests/schemas" ||
-			fail "cannot move tests/schemas.new into place, nor restore tests/schemas from tests/schemas.old"
+rm -rf "$new" "$old"
+cp -R "$work/schemas" "$new" || fail "cannot copy the schemas into tests/schemas.new"
+if [[ -e "$dest" ]]; then
+	mv "$dest" "$old" || fail "cannot set tests/schemas aside"
+fi
+if ! mv "$new" "$dest"; then
+	if [[ -e "$old" ]]; then
+		mv "$old" "$dest" ||
+			fail "cannot move the new schemas into place, nor restore tests/schemas from tests/schemas.old"
+		why="tests/schemas is unchanged"
+	else
+		why="tests/schemas did not exist before and still does not"
 	fi
-	fail "cannot move tests/schemas.new into place; tests/schemas is unchanged"
+	rm -rf "$new" || true
+	fail "cannot move the new schemas into tests/schemas; $why"
 fi
-rm -rf "$root/tests/schemas.old" ||
-	fail "tests/schemas is refreshed, but cannot remove tests/schemas.old"
+rm -rf "$old" || fail "tests/schemas is refreshed, but cannot remove tests/schemas.old"
