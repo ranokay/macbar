@@ -25,6 +25,7 @@ rm -rf "$(dirname "$iconset")"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >&2
+# Ad hoc: no Developer ID (WA-004).
 codesign --force --sign - --identifier com.ranokay.macbar "$app" >&2
 codesign --verify --strict "$app" >&2
 printf '%s\n' "$app"

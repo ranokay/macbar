@@ -16,7 +16,7 @@ const OUTPUT_GRACE: Duration = Duration::from_secs(1);
 /// it is killed.
 const KILL_GRACE: Duration = Duration::from_secs(3);
 
-/// Held while macbar starts a process; see `spawn`.
+/// Held while macbar starts a process; see `spawn` (WA-002).
 static SPAWNING: Mutex<()> = Mutex::new(());
 
 /// Starts `command`, one spawn at a time across the process. macOS has no
@@ -226,7 +226,8 @@ fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
     });
 }
 
-/// Sends `signal` to the process group `leader` leads. A SIGKILL that finds
+/// Sends `signal` to the process group `leader` leads, through `/bin/kill`
+/// because std has no call for a process group (WA-003). A SIGKILL that finds
 /// no process is the expected end of a group that exited on SIGTERM; any
 /// other failure is logged with `kill`'s own message.
 fn signal_group(leader: u32, signal: Signal) {

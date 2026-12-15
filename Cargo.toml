@@ -16,8 +16,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # Cargo does not inherit a git dependency's patches, so Rune's list is copied
-# here at the same rev. Move every line together with the rune pin. Keep this
-# table last: scripts/bump-rune rewrites everything after its header.
+# here at the same rev (WA-001). Move every line together with the rune pin.
+# Keep this table last: scripts/bump-rune rewrites everything after its header.
 [patch.crates-io]
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
 naga = { git = "https://github.com/anomalyco/rune", rev = "f8ee7296c7df81953c1cb61eb96a589a20aedcc4" }
