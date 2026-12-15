@@ -332,14 +332,19 @@ render() {
 		esac
 	done
 	[ -n "$out" ] || refuse "$kind needs --out DIR" "mise run verify:macbar -- $kind --out \"\$(evidence path)\""
+	if [ -n "$settings" ]; then
+		[ -f "$settings" ] || refuse "--settings $settings does not exist" "mise run verify:macbar -- $kind --out DIR --settings tests/fixtures/settings.json"
+		settings=$(cd "$(dirname "$settings")" && pwd)/$(basename "$settings")
+	fi
 	themes=${themes:-light dark}
 	# A dry run checks the arguments as the real run does except scene names: it
 	# builds nothing, so it can't list the example's scenes. null means every
 	# one, and only the real run refuses an unknown scene, before it renders any.
 	if [ "$dry" = true ]; then
-		local planned=null
+		local planned=null planned_settings=null
 		[ -z "$scenes" ] || planned=$(words "$scenes")
-		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $planned, \"themes\": $(words "$themes")"
+		[ -z "$settings" ] || planned_settings=$(str "$settings")
+		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $planned, \"themes\": $(words "$themes"), \"settings\": $planned_settings"
 		return
 	fi
 	cargo build --locked --manifest-path "$root/Cargo.toml" --example "$example_name" >&2
