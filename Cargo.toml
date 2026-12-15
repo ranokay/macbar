@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 dispatch2 = "0.3"
-jiff = "1.1.1"
+jiff = "1"
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",

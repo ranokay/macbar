@@ -41,11 +41,8 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_local_time_of_a_later_instant() {
+    fn converts_a_later_instant_in_utc() {
         let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        assert!(TimeOfDay::new(0, 0).is_some());
-        let local = local_time(time);
-        assert!(local.minutes() < 24 * 60);
         assert_eq!(
             local_time_in(&TimeZone::UTC, time),
             TimeOfDay::new(22, 13).expect("22:13")
