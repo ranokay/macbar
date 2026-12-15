@@ -200,7 +200,9 @@ type Reader = thread::JoinHandle<io::Result<Vec<u8>>>;
 /// waiting, checked just before the signal: something still holds the
 /// output open, so the group has not ended.
 fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
-    let leader = child.id();
+    // The child leads its own group (`process_group(0)`), so its pid is the
+    // group's id.
+    let leader = Pid::from_child(&child);
     signal_group(leader, Signal::TERM);
     thread::spawn(move || {
         thread::sleep(KILL_GRACE);
@@ -216,19 +218,13 @@ fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
 /// Sends `signal` to the process group `leader` leads. A SIGKILL that finds
 /// no process is the expected end of a group that exited on SIGTERM; any
 /// other failure is logged with the error's own message.
-fn signal_group(leader: u32, signal: Signal) {
-    let name = match signal {
-        Signal::TERM => "TERM",
-        Signal::KILL => "KILL",
-        _ => "signal",
-    };
-    let Some(pid) = i32::try_from(leader).ok().and_then(Pid::from_raw) else {
-        eprintln!("macbar: SIG{name} to process group {leader} failed: invalid process group");
-        return;
-    };
-    if let Err(err) = kill_process_group(pid, signal)
+fn signal_group(leader: Pid, signal: Signal) {
+    if let Err(err) = kill_process_group(leader, signal)
         && !(err == Errno::SRCH && signal == Signal::KILL)
     {
-        eprintln!("macbar: SIG{name} to process group {leader} failed: {err}");
+        // rustix's Debug names a signal `Signal::TERM`; the log says SIGTERM.
+        let name = format!("{signal:?}").replace("Signal::", "SIG");
+        let group = leader.as_raw_pid();
+        eprintln!("macbar: {name} to process group {group} failed: {err}");
     }
 }
