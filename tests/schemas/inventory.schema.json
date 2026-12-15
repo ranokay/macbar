@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mac inventory --json",
+  "type": "object",
+  "required": [
+    "version",
+    "apps",
+    "settings",
+    "agents",
+    "mcpServers",
+    "services"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "apps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "id",
+          "kind",
+          "source",
+          "scope",
+          "version",
+          "description",
+          "file",
+          "via",
+          "line"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": ["integer", "null"]
+          },
+          "kind": {
+            "enum": ["app", "package", "font", "binary"]
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "enum": ["system", "user"]
+          },
+          "version": {
+            "type": ["string", "null"]
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "file": {
+            "type": ["string", "null"]
+          },
+          "via": {
+            "type": ["string", "null"]
+          },
+          "line": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "settings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "option",
+          "scope",
+          "area",
+          "label",
+          "description",
+          "value",
+          "writes",
+          "why",
+          "file",
+          "line"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "option": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": ["system", "user"]
+          },
+          "area": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "value": {},
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["domain", "key", "value", "byHost"],
+              "additionalProperties": false,
+              "properties": {
+                "domain": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "byHost": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "why": {
+            "type": ["string", "null"]
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "source",
+          "description",
+          "mcp",
+          "file",
+          "via",
+          "line"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": ["string", "null"]
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "mcp": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": ["string", "null"]
+          },
+          "via": {
+            "type": ["string", "null"]
+          },
+          "line": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "mcpServers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "transport", "agents", "file", "via", "line"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "transport": {
+            "enum": ["http", "stdio"]
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "file": {
+            "type": ["string", "null"]
+          },
+          "via": {
+            "type": ["string", "null"]
+          },
+          "line": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "label",
+          "scope",
+          "declared",
+          "reason",
+          "file",
+          "via",
+          "line"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": ["system", "user", null]
+          },
+          "declared": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": ["string", "null"]
+          },
+          "file": {
+            "type": ["string", "null"]
+          },
+          "via": {
+            "type": ["string", "null"]
+          },
+          "line": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "declared": {
+                  "const": true
+                }
+              },
+              "required": ["declared"]
+            },
+            "then": {
+              "properties": {
+                "scope": {
+                  "enum": ["system", "user"]
+                },
+                "reason": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "declared": {
+                  "const": false
+                }
+              },
+              "required": ["declared"]
+            },
+            "then": {
+              "properties": {
+                "scope": {
+                  "type": "null"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

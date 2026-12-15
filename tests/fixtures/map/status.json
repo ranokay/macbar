@@ -6,6 +6,7 @@
   "revision_dirty": false,
   "commits_behind_head": 2,
   "flake_lock_age_days": 3,
+  "input_age_days": { "nixpkgs": 3 },
   "dirty_files": 0,
   "free_gib": 12,
   "nix_store": "21.5G",

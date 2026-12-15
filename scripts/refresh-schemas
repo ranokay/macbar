@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Copies the dotfiles' mac JSON schemas that macbar reads into tests/schemas
+# at one ranokay/dotfiles commit (REF, default main) and records that commit
+# in tests/schemas/SOURCE, so a contract change arrives as a reviewed diff.
+# Usage: scripts/refresh-schemas [REF]
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+ref=${1:-main}
+schemas=(status doctor updates inventory)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fail() {
+	printf 'refresh-schemas: %s\n' "$1" >&2
+	exit 2
+}
+
+sha=$(gh api "repos/ranokay/dotfiles/commits/$ref" --jq .sha) ||
+	fail "cannot resolve ranokay/dotfiles $ref"
+[[ $sha =~ ^[0-9a-f]{40}$ ]] ||
+	fail "ranokay/dotfiles $ref resolved to ${sha:-<empty>}, not a full commit sha"
+
+mkdir -p "$work/schemas"
+for name in "${schemas[@]}"; do
+	gh api "repos/ranokay/dotfiles/contents/docs/schemas/$name.schema.json?ref=$sha" \
+		-H "Accept: application/vnd.github.raw" >"$work/schemas/$name.schema.json" ||
+		fail "cannot download docs/schemas/$name.schema.json at $sha"
+done
+
+# Build the new copy beside the old one, then swap it in with the old one set
+# aside, so a failed run leaves the committed schemas in place. A run that could
+# not restore them left them in tests/schemas.old: put them back before this
+# run clears that name.
+printf '%s\n' "$sha" >"$work/schemas/SOURCE"
+dest="$root/tests/schemas"
+new="$dest.new"
+old="$dest.old"
+if [[ -e "$old" && ! -e "$dest" ]]; then
+	mv "$old" "$dest" || fail "cannot restore tests/schemas from tests/schemas.old"
+fi
+rm -rf "$new" "$old"
+cp -R "$work/schemas" "$new" || fail "cannot copy the schemas into tests/schemas.new"
+if [[ -e "$dest" ]]; then
+	mv "$dest" "$old" || fail "cannot set tests/schemas aside"
+fi
+if ! mv "$new" "$dest"; then
+	if [[ -e "$old" ]]; then
+		mv "$old" "$dest" ||
+			fail "cannot move the new schemas into place, nor restore tests/schemas from tests/schemas.old"
+		why="tests/schemas is unchanged"
+	else
+		why="tests/schemas did not exist before and still does not"
+	fi
+	rm -rf "$new" || true
+	fail "cannot move the new schemas into tests/schemas; $why"
+fi
+rm -rf "$old" || fail "tests/schemas is refreshed, but cannot remove tests/schemas.old"
