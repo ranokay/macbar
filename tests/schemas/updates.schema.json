@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mac updates --json",
+  "type": "object",
+  "required": ["prs", "commits_behind_main", "checkout_behind_main"],
+  "additionalProperties": false,
+  "properties": {
+    "prs": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["number", "title", "url", "branch", "checks", "mergeable"],
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string",
+            "pattern": "^ci/update-"
+          },
+          "checks": {
+            "enum": ["failing", "pending", "passing"]
+          },
+          "mergeable": {
+            "type": ["boolean", "null"]
+          }
+        }
+      }
+    },
+    "commits_behind_main": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "checkout_behind_main": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    }
+  }
+}

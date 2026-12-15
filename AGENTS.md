@@ -16,6 +16,7 @@ Profiles: universal, swift, apple
 - `cargo run --example map -- --snap OUT.png --scene apps --theme dark --size 1100x700 --settle`: one headless render of the Map window over `tests/fixtures/map/`
 - `cargo run --example windows -- --snap OUT.png --scene settings-general --theme dark --settle`: one headless render of a Settings tab or About over `tests/fixtures/settings.json` (each scene uses its page size; `--settings PATH` overrides the fixture)
 - `scripts/bump-rune [rev]`: moves the Rune pin to `dev`'s head (or `rev`), rebuilds the patch list from Rune's, follows Rune's Rust release and runs `cargo update`; needs `rustup`
+- `scripts/refresh-schemas [ref]`: downloads the `mac --json` schemas from `ranokay/dotfiles` at `ref` (default `main`) into `tests/schemas/` and records the commit in `tests/schemas/SOURCE`
 
 ## Constraints
 

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mac status --json",
+  "type": "object",
+  "required": [
+    "host",
+    "generation",
+    "system",
+    "revision",
+    "revision_dirty",
+    "commits_behind_head",
+    "flake_lock_age_days",
+    "input_age_days",
+    "dirty_files",
+    "free_gib",
+    "nix_store",
+    "agents"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "type": "string"
+    },
+    "generation": {
+      "type": "string"
+    },
+    "system": {
+      "type": "string"
+    },
+    "revision": {
+      "type": ["string", "null"]
+    },
+    "revision_dirty": {
+      "type": "boolean"
+    },
+    "commits_behind_head": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "flake_lock_age_days": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "input_age_days": {
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "dirty_files": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "free_gib": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nix_store": {
+      "type": "string"
+    },
+    "agents": {
+      "type": "object",
+      "required": ["claude", "codex", "opencode"],
+      "additionalProperties": false,
+      "properties": {
+        "claude": {
+          "type": "string"
+        },
+        "codex": {
+          "type": "string"
+        },
+        "opencode": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
