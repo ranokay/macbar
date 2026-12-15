@@ -3,6 +3,7 @@ pub mod clock;
 pub mod git;
 pub mod icon;
 pub mod inventory;
+pub mod launch;
 pub mod mac;
 pub mod map;
 pub mod menu;

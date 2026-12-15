@@ -1,21 +1,20 @@
-use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use macbar::clock;
-use macbar::mac::{self, Failure, Mac, Reading, Subcommand};
+use macbar::launch;
+use macbar::mac::{Failure, Mac, Reading, Subcommand};
 use macbar::menu::{self, Action, Entry};
 use macbar::notify::Notifier;
 use macbar::place;
 use macbar::report::{DoctorRow, Status, Updates};
 use macbar::schedule::{Due, Observation, Schedule};
-use macbar::settings::{ClickOpens, Editor, Launch, Settings};
+use macbar::settings::{ClickOpens, Settings};
 use macbar::signals::{Light, Signals};
 use macbar::status_item::StatusItem;
 use macbar::window::{self, Page, Window};
@@ -87,10 +86,14 @@ fn main() -> ExitCode {
     let init_log = log.clone();
     let app = app
         .init(move || {
-            let mut state = Window::new(checkout.clone(), init_settings.clone(), open_in_editor);
+            let mut state = Window::new(
+                checkout.clone(),
+                init_settings.clone(),
+                launch::open_in_editor,
+            );
             state.app = Some(init_handle.clone());
             state.log = init_log.clone();
-            state.open_external = open_external;
+            state.open_external = launch::open_external;
             state
         })
         .args(Vec::<String>::new())
@@ -116,8 +119,11 @@ fn main() -> ExitCode {
         let sender = sender.clone();
         let mac = mac.clone();
         Arc::new(move |action: Action| match action {
-            Action::Open(url) => open_background(OsString::from(url)),
-            Action::Terminal { command, launch } => start_terminal(command, launch),
+            Action::Open(url) => launch::open_background(url),
+            Action::Terminal {
+                command,
+                launch: action,
+            } => launch::start_terminal(command, action, post),
             Action::CheckNow => {
                 if sender.send(Message::CheckNow).is_err() {
                     eprintln!("macbar: the refresh thread has stopped");
@@ -242,7 +248,7 @@ fn rotate(log: &Path) {
 
 /// `AppSpec` needs a plain `init`; `App::init` replaces it with the real one.
 fn blank() -> Window {
-    Window::new(PathBuf::new(), Settings::default(), open_in_editor)
+    Window::new(PathBuf::new(), Settings::default(), launch::open_in_editor)
 }
 
 /// Shows a page with a Dock icon while it is open. The Map reads the inventory
@@ -477,96 +483,4 @@ fn post(id: &str, title: &str, body: &str) {
     } else {
         eprintln!("macbar: the {id} notification was not posted");
     }
-}
-
-/// Runs the configured editor CLI with these arguments and returns once it
-/// started. A non-zero exit is reported to the window when it happens, so the
-/// UI never waits on it.
-fn open_in_editor(
-    editor: &Editor,
-    args: &[OsString],
-    app: Option<AppHandle<Window>>,
-) -> io::Result<()> {
-    let mut child = mac::spawn(
-        Command::new(editor.command.as_path())
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null()),
-    )?;
-    let args = args.to_vec();
-    let label = editor.label_command();
-    thread::spawn(move || {
-        let error = match child.wait() {
-            Ok(status) if status.success() => return,
-            Ok(status) => format!("{label} failed: {status}"),
-            Err(err) => format!("{label} failed: {err}"),
-        };
-        eprintln!("macbar: {error}");
-        if let Some(app) = app {
-            app.update_if(move |window, _| window.open_failed(&args, error));
-        }
-    });
-    Ok(())
-}
-
-/// Opens a URL, About link or log file with `/usr/bin/open`.
-fn open_background(target: OsString) {
-    thread::spawn(move || {
-        if let Err(error) = open_with_system(&target) {
-            eprintln!(
-                "macbar: /usr/bin/open {} failed: {error}",
-                target.to_string_lossy()
-            );
-        }
-    });
-}
-
-/// Opens an About link or log file with `/usr/bin/open`.
-fn open_external(target: &OsStr) {
-    open_background(target.to_os_string());
-}
-
-fn open_with_system(target: &OsStr) -> io::Result<()> {
-    let mut command = Command::new("/usr/bin/open");
-    command.arg(target);
-    wait_success(mac::spawn(&mut command)?)
-}
-
-fn wait_success(mut child: Child) -> io::Result<()> {
-    let status = child.wait()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(status.to_string()))
-    }
-}
-
-/// Starts an action as declared: an `open` target goes to `/usr/bin/open`;
-/// a `run` argv is spawned directly, no shell, and outlives macbar. A failure
-/// still names the `mac` command to run by hand, during quiet hours too: it
-/// answers a click, so someone is there to read it.
-fn start_terminal(command: String, launch: Launch) {
-    thread::spawn(move || {
-        let result = match &launch {
-            Launch::Open(target) => open_with_system(OsStr::new(target.as_str())),
-            Launch::Run(argv) => run_directly(&argv.program, &argv.args),
-        };
-        if let Err(error) = result {
-            eprintln!("macbar: {command} could not start: {error}");
-            post(
-                "macbar-open",
-                "Could not start the command",
-                &format!("Run `{command}` in a terminal."),
-            );
-        }
-    });
-}
-
-fn run_directly(program: &Path, args: &[String]) -> io::Result<()> {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null());
-    wait_success(mac::spawn(&mut command)?)
 }
