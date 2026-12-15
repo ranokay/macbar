@@ -20,7 +20,7 @@ Preconditions: baseline.
 
 - Something to do: `launch --scenario todo`, `open-menu`, `screenshot --out <dir>/menu-todo.png`; the header reads "Something to do" with its summary line, Checkout shows 2 commits from HEAD, 4 from main, 1 behind GitHub and 1 file uncommitted, Pull and apply… appears, Update PRs lists #89 (passing) and #90 (pending), and the Doctor section reads "Doctor · 2 ok, 1 warning". `doctor`'s `state` has the full summary. A warning `session` row (a setting that waits for a login) reads "log out to finish" in the summary rather than counting as a doctor warning; `tests/menu.rs` covers it.
 - Problem: `launch --scenario problem`, `open-menu`, `open-submenu "taps"`, `screenshot`; "Doctor · 1 ok, 1 warning, 1 failure" with `nix-daemon: the Nix daemon is not running` first and the taps detail wrapped over four lines in its submenu, and Disk free 12 GiB.
-- Can't tell: `launch --scenario unknown`, `open-menu`, `screenshot`; Update PRs has a "Can't tell" row whose submenu reads "exit 2: mac updates: gh is not signed in". No label or note is wider than `menu::WIDTH` characters (header subtitles use `menu::SUBTITLE_WIDTH`): a longer one is cut, and its submenu holds the full text.
+- Can't tell: `launch --scenario unknown`, `open-menu`, `screenshot`; Update PRs has a "Can't tell" row whose submenu reads "exit 2: mac updates: gh is not signed in". No label or note is wider than `menu::WIDTH` characters (header subtitles use `menu::SUBTITLE_WIDTH`): a longer one is cut. Doctor findings and failed readings keep their full text, wrapped, in their submenu; other cut labels and values, such as a long agent version, do not.
 - Close with `close-menu`, then `stop`.
 
 ## Gotchas

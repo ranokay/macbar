@@ -2,6 +2,10 @@
 //! section header, an attributed title or a trailing badge (WA-005). macOS 27 hides menu item
 //! images by default, so every menu item image forces visibility through a selector that
 //! objc2-app-kit 0.3.2 does not bind (WA-006).
+//!
+//! The header's subtitle under its bold title needs `NSMenuItem.subtitle` (macOS 14.4) and
+//! macOS 15, the first to show a subtitle under an attributed title, so `bundle/Info.plist`
+//! requires macOS 15.
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
