@@ -63,3 +63,29 @@ When a reason goes away, delete the code and the entry in the same change.
 - **Remove when:** macbar is signed with a Developer ID.
 - **Check:** review
 - **Reviewed:** 2026-12-15
+
+## WA-005: the menu uses AppKit directly
+
+- **Kind:** gap
+- **Upstream:** Rune's `TrayItem` has no image, section header, attributed title, subtitle,
+  trailing badge or aligned value.
+- **Here:** `src/status_item.rs` owns the `NSStatusItem` and its `NSMenu` through
+  `objc2-app-kit`, while Rune still runs the app and draws the Map window.
+- **Remove when:** Rune's `TrayItem` can carry an image, a section header, an attributed title,
+  a subtitle, a trailing badge and an aligned value.
+- **Check:** review
+- **Reviewed:** 2026-12-15
+
+## WA-006: macOS 27 menu item image visibility is set through msg_send
+
+- **Kind:** gap
+- **Upstream:** macOS 27 hides `NSMenuItem` images unless `preferredImageVisibility` is
+  `.visible`, and objc2-app-kit 0.3.2 binds neither the property nor
+  `NSMenuItemImageVisibility`.
+- **Here:** `src/status_item.rs` sends `setPreferredImageVisibility:` after checking
+  `respondsToSelector:` for every menu item image: the row symbols, tone dots and the
+  header state glyph. On older macOS versions where the selector is absent, `show_image`
+  leaves visibility alone.
+- **Remove when:** objc2-app-kit binds `preferredImageVisibility`.
+- **Check:** review
+- **Reviewed:** 2026-12-15

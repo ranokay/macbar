@@ -23,6 +23,14 @@ impl Light {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VerdictCounts {
+    pub ok: usize,
+    pub warn: usize,
+    pub fail: usize,
+    pub unknown: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Signals {
     pub status: Option<Reading<Status>>,
@@ -61,6 +69,21 @@ impl Signals {
         } else {
             format!("{}: {}", self.light().title(), reasons.join(", "))
         }
+    }
+
+    pub fn verdict_counts(&self) -> VerdictCounts {
+        let mut counts = VerdictCounts::default();
+        if let Some(Ok(rows)) = &self.doctor {
+            for row in rows {
+                match row.status {
+                    Verdict::Ok => counts.ok += 1,
+                    Verdict::Warn => counts.warn += 1,
+                    Verdict::Fail => counts.fail += 1,
+                    Verdict::Unknown => counts.unknown += 1,
+                }
+            }
+        }
+        counts
     }
 
     pub fn findings(&self) -> Vec<&DoctorRow> {
@@ -103,7 +126,7 @@ impl Signals {
     }
 
     fn problems(&self) -> Vec<String> {
-        let failing = self.failing().len();
+        let failing = self.verdict_counts().fail;
         if failing > 0 {
             vec![count(failing, "doctor failure", "doctor failures")]
         } else {
@@ -115,13 +138,18 @@ impl Signals {
         let mut reasons = Vec::new();
         // Settings `mac apply` changed that macOS reads only at login: doctor's
         // session row, named, since only a logout clears it.
-        let mut warnings = self.rows(Verdict::Warn);
-        if warnings.remove("session") {
+        let counts = self.verdict_counts();
+        let session_warning = self
+            .findings()
+            .iter()
+            .any(|row| row.status == Verdict::Warn && row.id == "session");
+        if session_warning {
             reasons.push("log out to finish".to_owned());
         }
         // Drift and clutter that `mac apply` or `mac clean` fixes.
-        if !warnings.is_empty() {
-            reasons.push(count(warnings.len(), "doctor warning", "doctor warnings"));
+        let warnings = counts.warn - usize::from(session_warning);
+        if warnings > 0 {
+            reasons.push(count(warnings, "doctor warning", "doctor warnings"));
         }
         if let Some(Ok(status)) = &self.status
             && let Some(behind) = status.commits_behind_head.filter(|n| *n > 0)
@@ -175,11 +203,7 @@ impl Signals {
         for failure in self.failures() {
             reasons.push(format!("mac {} failed", failure.subcommand.name()));
         }
-        let unknown = self
-            .findings()
-            .iter()
-            .filter(|row| row.status == Verdict::Unknown)
-            .count();
+        let unknown = self.verdict_counts().unknown;
         if unknown > 0 {
             reasons.push(format!(
                 "{} unknown",

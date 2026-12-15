@@ -216,7 +216,7 @@ open_submenu() {
 		case $1 in
 		--dry-run) dry=true ;;
 		*)
-			[ -z "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agent versions'"
+			[ -z "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agents'"
 			label=$1
 			;;
 		esac
@@ -224,7 +224,7 @@ open_submenu() {
 	done
 	# A dry run checks the same arguments as the real one, so it never reports
 	# ok for a command line the real run refuses.
-	[ -n "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agent versions'"
+	[ -n "$label" ] || refuse "open-submenu takes one LABEL" "mise run verify:macbar -- open-submenu 'Agents'"
 	if [ "$dry" = true ]; then
 		reply "\"ok\": true, \"dry_run\": true, \"command\": \"open-submenu\", \"label\": $(str "$label")"
 		return

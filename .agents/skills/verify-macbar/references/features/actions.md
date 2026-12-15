@@ -1,13 +1,13 @@
 # Actions
 
-The menu's actions: each update PR opens in the browser; Apply…, Pull and apply… (`mac_pull`, which runs `mac apply --pull`), Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`, and Pull and apply… is enabled only while the checkout is behind GitHub; Open Map… opens the Map window ([map.md](map.md)); Check now refreshes; Quit ends macbar.
+The menu's actions: each update PR opens in the browser; Apply… or Apply N commits…, Pull and apply… (`mac_pull`, which runs `mac apply --pull`), Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`, and Pull and apply… appears only while the checkout is behind GitHub; Open Map… opens the Map window ([map.md](map.md)); Check now refreshes; Quit macbar ends macbar.
 
 ## Sub-features
 
 - actions.pr: picking an update PR opens its URL with `open`.
 - actions.terminal: Apply…, Pull and apply…, Show diff… and Run doctor… open their Warp Tab Config; when `open` fails, a notification names the command.
 - actions.map: Open Map… opens the Map window with a Dock icon.
-- actions.quit: Quit ends the process and removes the item.
+- actions.quit: Quit macbar ends the process and removes the item.
 
 ## How to get to it (user POV)
 
@@ -20,7 +20,7 @@ Preconditions: baseline; for actions.terminal, the dotfiles configuration declar
 - PR: `launch --scenario todo`, `open-menu`, then click the "#89 …" row with `cua-driver call click` in desktop scope at the row's position in the crop; the browser opens https://github.com/ranokay/dotfiles/pull/89.
 - Run doctor…: pick it the same way; Warp opens a new window running `mac doctor`.
 - Open Map…: the window is verified headless; see [map.md](map.md).
-- Quit: pick it; `doctor` then reports no running macbar and the item is gone from a fresh capture.
+- Quit: pick Quit macbar; `doctor` then reports no running macbar and the item is gone from a fresh capture.
 
 ## Gotchas
 

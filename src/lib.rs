@@ -8,4 +8,5 @@ pub mod place;
 pub mod report;
 pub mod schedule;
 pub mod signals;
+pub mod status_item;
 pub mod window;
