@@ -117,6 +117,11 @@ impl Signals {
         self.rows(Verdict::Fail)
     }
 
+    /// The doctor rows that warn: drift or clutter.
+    pub fn warning(&self) -> BTreeSet<String> {
+        self.rows(Verdict::Warn)
+    }
+
     fn rows(&self, verdict: Verdict) -> BTreeSet<String> {
         self.findings()
             .iter()

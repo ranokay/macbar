@@ -176,9 +176,7 @@ impl Window {
             self.last_opened = None;
             self.open_error = None;
             self.apply_page_size(tx);
-            if page != Page::Map {
-                tx.center_window();
-            }
+            tx.center_window();
         }
     }
 
@@ -269,20 +267,20 @@ impl Window {
 
     pub fn open_selected(&mut self) {
         let editor = self.settings.editor.clone();
-        let Some(args) = self
+        let Some(open) = self
             .selected_item()
             .and_then(|item| place::editor_args(&self.checkout, &item.origin, &editor))
         else {
             return;
         };
-        self.run_editor(&editor, args);
+        self.run_editor(&editor, open.args);
     }
 
     /// Opens the dotfiles file that declares macbar's settings.
     pub fn edit_declared(&mut self) {
         let editor = self.settings.editor.clone();
-        let path = self.checkout.join(&self.settings.declared_in);
-        let args = place::file_args(path, None, &editor);
+        let path = self.checkout.join(self.settings.declared_in.as_path());
+        let args = place::file_args(path, None, &editor).args;
         self.run_editor(&editor, args);
     }
 

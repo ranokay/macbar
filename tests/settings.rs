@@ -1,8 +1,9 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use macbar::settings::{
-    ClickOpens, EditorKind, IconStyle, Launch, QuietHours, Settings, TimeOfDay,
+    AbsolutePath, Argv, ClickOpens, EditorKind, GithubMinutes, IconStyle, Launch, MacMinutes,
+    NonEmpty, QuietHours, RelativePath, Settings, TimeOfDay,
 };
 use serde_json::{Value, json};
 
@@ -12,6 +13,24 @@ fn valid() -> Value {
 
 fn parse(value: &Value) -> Result<Settings, String> {
     Settings::parse(&value.to_string())
+}
+
+fn non_empty(value: &str) -> NonEmpty {
+    NonEmpty::try_from(value.to_owned()).expect("a non-empty string")
+}
+
+fn open(target: &str) -> Launch {
+    Launch::Open(non_empty(target))
+}
+
+fn run(argv: &[&str]) -> Launch {
+    Launch::Run(
+        Argv::try_from(argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).expect("argv"),
+    )
+}
+
+fn relative(path: &str) -> RelativePath {
+    RelativePath::try_from(PathBuf::from(path)).expect("a relative path")
 }
 
 fn time(text: &str) -> TimeOfDay {
@@ -31,7 +50,7 @@ fn invalid(mutate: impl FnOnce(&mut Value), field: &str) {
 #[test]
 fn the_contract_parses_into_every_field() {
     let settings = parse(&valid()).expect("the fixture is valid");
-    assert_eq!(settings.declared_in, "modules/home/macbar.nix");
+    assert_eq!(settings.declared_in.to_string(), "modules/home/macbar.nix");
     assert_eq!(settings.checks.mac_minutes.minutes(), 15);
     assert_eq!(settings.checks.github_minutes.minutes(), 30);
     assert_eq!(settings.checks.mac_interval(), Duration::from_secs(15 * 60));
@@ -51,29 +70,25 @@ fn the_contract_parses_into_every_field() {
             to: time("08:00"),
         })
     );
-    assert_eq!(settings.terminal, "Warp");
+    assert_eq!(settings.terminal.as_str(), "Warp");
     assert_eq!(
-        settings.actions.get(macbar::settings::ActionName::Apply),
-        &Launch::Open("warp://tab_config/mac_apply?new_window=true".to_owned())
+        settings.actions.get(macbar::menu::ActionName::Apply),
+        &open("warp://tab_config/mac_apply?new_window=true")
     );
     assert_eq!(
-        settings.actions.get(macbar::settings::ActionName::Doctor),
-        &Launch::Run(
-            [
-                "/Applications/Rex.app/Contents/MacOS/rex",
-                "run",
-                "--",
-                "mac",
-                "doctor"
-            ]
-            .map(str::to_owned)
-            .into()
-        )
+        settings.actions.get(macbar::menu::ActionName::Doctor),
+        &run(&[
+            "/Applications/Rex.app/Contents/MacOS/rex",
+            "run",
+            "--",
+            "mac",
+            "doctor"
+        ])
     );
     assert_eq!(settings.editor.kind, EditorKind::Vscode);
     assert_eq!(
-        settings.editor.command,
-        PathBuf::from("/etc/profiles/per-user/ranokay/bin/code")
+        settings.editor.command.as_path(),
+        Path::new("/etc/profiles/per-user/ranokay/bin/code")
     );
     assert_eq!(settings.icon, IconStyle::Template);
 }
@@ -81,7 +96,7 @@ fn the_contract_parses_into_every_field() {
 #[test]
 fn without_a_file_the_defaults_are_exact() {
     let settings = Settings::default();
-    assert_eq!(settings.declared_in, "modules/home/macbar.nix");
+    assert_eq!(settings.declared_in, relative("modules/home/macbar.nix"));
     assert_eq!(settings.checks.mac_minutes.minutes(), 15);
     assert_eq!(settings.checks.github_minutes.minutes(), 30);
     assert!(settings.notify.doctor_fails);
@@ -90,20 +105,20 @@ fn without_a_file_the_defaults_are_exact() {
     assert!(!settings.notify.login_waiting);
     assert_eq!(settings.notify.click_opens, ClickOpens::Map);
     assert_eq!(settings.notify.quiet_hours, None);
-    assert_eq!(settings.terminal, "Warp");
+    assert_eq!(settings.terminal, non_empty("Warp"));
     for (name, url) in [
-        (macbar::settings::ActionName::Apply, "mac_apply"),
-        (macbar::settings::ActionName::Pull, "mac_pull"),
-        (macbar::settings::ActionName::Diff, "mac_diff"),
-        (macbar::settings::ActionName::Doctor, "mac_doctor"),
+        (macbar::menu::ActionName::Apply, "mac_apply"),
+        (macbar::menu::ActionName::Pull, "mac_pull"),
+        (macbar::menu::ActionName::Diff, "mac_diff"),
+        (macbar::menu::ActionName::Doctor, "mac_doctor"),
     ] {
         assert_eq!(
             settings.actions.get(name),
-            &Launch::Open(format!("warp://tab_config/{url}?new_window=true"))
+            &open(&format!("warp://tab_config/{url}?new_window=true"))
         );
     }
     assert_eq!(settings.editor.kind, EditorKind::Vscode);
-    assert_eq!(settings.editor.command, PathBuf::from("code"));
+    assert_eq!(settings.editor.command.as_path(), Path::new("code"));
     assert_eq!(settings.icon, IconStyle::Template);
 }
 
@@ -254,6 +269,17 @@ fn every_action_is_exactly_one_of_open_or_run() {
 }
 
 #[test]
+fn an_action_cannot_declare_both_open_and_run() {
+    let mut value = valid();
+    value["actions"]["doctor"] = json!({
+        "open": "warp://tab_config/mac_doctor?new_window=true",
+        "run": ["/Applications/Rex.app/Contents/MacOS/rex", "run", "--", "mac", "doctor"],
+    });
+    let error = parse(&value).expect_err("both open and run");
+    assert!(error.contains("actions.doctor"), "{error}");
+}
+
+#[test]
 fn unknown_and_missing_fields_are_rejected() {
     invalid(
         |v| {
@@ -392,38 +418,77 @@ fn time_of_day_parsing_is_strict() {
 }
 
 #[test]
-fn launch_describes_and_splits_its_arguments() {
-    let open = Launch::Open("warp://tab_config/mac_apply?new_window=true".to_owned());
+fn launch_describes_its_arguments() {
+    let open = open("warp://tab_config/mac_apply?new_window=true");
     assert_eq!(
         open.describe(),
         "opens warp://tab_config/mac_apply?new_window=true"
     );
-    assert_eq!(open.command_parts(), None);
-    let run = Launch::Run(vec![
-        "/Applications/Rex.app/Contents/MacOS/rex".to_owned(),
-        "run".to_owned(),
-        "--".to_owned(),
-        "mac".to_owned(),
-        "doctor".to_owned(),
-    ]);
-    let expected_args = ["run", "--", "mac", "doctor"].map(str::to_owned).to_vec();
-    assert_eq!(
-        run.command_parts(),
-        Some((
+
+    let argv = Argv::try_from(
+        [
             "/Applications/Rex.app/Contents/MacOS/rex",
-            expected_args.as_slice()
-        ))
-    );
+            "run",
+            "--",
+            "mac",
+            "doctor",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    )
+    .expect("absolute argv");
     assert_eq!(
-        run.describe(),
+        argv.program,
+        PathBuf::from("/Applications/Rex.app/Contents/MacOS/rex")
+    );
+    assert_eq!(argv.args, ["run", "--", "mac", "doctor"]);
+    assert_eq!(
+        Launch::Run(argv).describe(),
         "runs /Applications/Rex.app/Contents/MacOS/rex run -- mac doctor"
     );
-    let quoted = Launch::Run(vec![
-        "/bin/echo".to_owned(),
-        "two words".to_owned(),
-        String::new(),
-    ]);
+
+    let quoted = run(&["/bin/echo", "two words", ""]);
     assert_eq!(quoted.describe(), "runs /bin/echo \"two words\" \"\"");
+}
+
+#[test]
+fn the_validated_newtypes_reject_their_bad_values() {
+    assert_eq!(
+        MacMinutes::try_from(7).expect_err("bad mac minutes"),
+        "expected 5, 15 or 30, got 7"
+    );
+    assert_eq!(
+        GithubMinutes::try_from(7).expect_err("bad github minutes"),
+        "expected 15, 30 or 60, got 7"
+    );
+    assert!(
+        TimeOfDay::try_from("8:00".to_owned()).is_err(),
+        "empty minutes"
+    );
+    assert!(
+        AbsolutePath::try_from(PathBuf::from("code")).is_err(),
+        "relative command"
+    );
+    assert!(
+        RelativePath::try_from(PathBuf::from("/etc/macbar.nix")).is_err(),
+        "absolute declared_in"
+    );
+    assert!(
+        RelativePath::try_from(PathBuf::from("../macbar.nix")).is_err(),
+        "parent declared_in"
+    );
+    assert!(
+        NonEmpty::try_from("  ".to_owned()).is_err(),
+        "blank terminal"
+    );
+    assert!(
+        Argv::try_from(Vec::new()).is_err(),
+        "an empty run is rejected"
+    );
+    assert!(
+        Argv::try_from(vec!["rex".to_owned(), "run".to_owned()]).is_err(),
+        "a relative program is rejected"
+    );
 }
 
 #[test]

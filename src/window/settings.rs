@@ -9,8 +9,7 @@ use super::style::{self, accent, fill, fill2, ink, ink2, ink3, line};
 
 use super::{SettingsTab, Window};
 use crate::about;
-use crate::menu;
-use crate::settings::ActionName;
+use crate::menu::{self, ActionName};
 
 const CONTROL_WIDTH: f32 = 332.0;
 const HINT: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
@@ -125,7 +124,7 @@ fn general(window: &Window, mut form: El, k: &Kit) -> El {
         .gap(8.0)
         .items_center()
         .child(
-            text(settings.declared_in.clone())
+            text(settings.declared_in.to_string())
                 .font(k.ty.mono)
                 .color(ink(k))
                 .selectable(true),
@@ -199,7 +198,7 @@ fn actions(window: &Window, mut form: El, k: &Kit) -> El {
         .items_start()
         .child(style::select(settings.editor.kind.label().to_owned(), k))
         .child(
-            text(settings.editor.command.display().to_string())
+            text(settings.editor.command.as_path().display().to_string())
                 .key("editor-command")
                 .font(DETAIL)
                 .color(ink3(k))
@@ -208,7 +207,7 @@ fn actions(window: &Window, mut form: El, k: &Kit) -> El {
     form = form
         .child(style::form_row(
             "Run commands in",
-            style::select(settings.terminal.clone(), k),
+            style::select(settings.terminal.to_string(), k),
             k,
         ))
         .child(style::form_row("Open files in", editor, k));

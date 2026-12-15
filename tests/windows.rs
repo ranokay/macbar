@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use macbar::report::Status;
-use macbar::settings::{Editor, EditorKind, Settings};
+use macbar::settings::{AbsolutePath, Editor, EditorKind, RelativePath, Settings};
 use macbar::window::{self, Page, SettingsTab, Window};
 use rune::{Env, Runtime};
 
@@ -169,10 +169,12 @@ fn notifications_show_quiet_hours_off_or_their_times() {
 #[test]
 fn edit_opens_the_declaring_file_in_the_configured_editor() {
     let mut custom = settings();
-    custom.declared_in = "hosts/mac.nix".to_owned();
+    custom.declared_in =
+        RelativePath::try_from(PathBuf::from("hosts/mac.nix")).expect("relative path");
     custom.editor = Editor {
         kind: EditorKind::Zed,
-        command: PathBuf::from("/opt/homebrew/bin/zed"),
+        command: AbsolutePath::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
+            .expect("absolute path"),
     };
     let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let mut state = Window::new(scratch.clone(), custom.clone(), record_edit);

@@ -4,11 +4,22 @@ use std::time::{Duration, SystemTime};
 
 use macbar::mac::{Failure, Subcommand, interpret};
 use macbar::menu::{
-    self, Action, Entry, Row, SUBTITLE_WIDTH, Tone, WIDTH, terminal_action, terminal_command,
+    self, Action, ActionName, Entry, Row, SUBTITLE_WIDTH, Tone, WIDTH, terminal_action,
+    terminal_command,
 };
 use macbar::report::{Checks, UpdatePr, Updates};
-use macbar::settings::{ActionName, Launch, Settings};
+use macbar::settings::{Argv, Launch, NonEmpty, Settings};
 use macbar::signals::{Light, Signals};
+
+fn open(target: &str) -> Launch {
+    Launch::Open(NonEmpty::try_from(target.to_owned()).expect("a non-empty target"))
+}
+
+fn run(argv: &[&str]) -> Launch {
+    Launch::Run(
+        Argv::try_from(argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).expect("argv"),
+    )
+}
 
 fn fixture(scenario: &str, subcommand: Subcommand) -> (Option<i32>, Vec<u8>, Vec<u8>) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -541,10 +552,7 @@ fn a_terminal_action_names_its_command_and_launch() {
         panic!("a terminal action starts its launch");
     };
     assert_eq!(command, "mac doctor");
-    assert_eq!(
-        launch,
-        Launch::Open("warp://tab_config/mac_doctor?new_window=true".to_owned())
-    );
+    assert_eq!(launch, open("warp://tab_config/mac_doctor?new_window=true"));
     let Action::Terminal { command, .. } = terminal_action(&settings, ActionName::Pull) else {
         panic!("a terminal action starts its launch");
     };
@@ -584,14 +592,14 @@ fn the_menu_offers_settings_and_about_above_quit() {
 #[test]
 fn declared_actions_drive_the_terminal_rows() {
     let mut custom = Settings::default();
-    custom.actions.apply = Launch::Run(vec![
-        "/Applications/Rex.app/Contents/MacOS/rex".to_owned(),
-        "run".to_owned(),
-        "--".to_owned(),
-        "mac".to_owned(),
-        "apply".to_owned(),
+    custom.actions.apply = run(&[
+        "/Applications/Rex.app/Contents/MacOS/rex",
+        "run",
+        "--",
+        "mac",
+        "apply",
     ]);
-    custom.actions.doctor = Launch::Open("/Users/me/bin/mac-doctor.command".to_owned());
+    custom.actions.doctor = open("/Users/me/bin/mac-doctor.command");
     let menu = menu::build(&signals("clear"), &custom, now());
     assert_eq!(
         row(&menu, "Apply…").action,
@@ -604,7 +612,7 @@ fn declared_actions_drive_the_terminal_rows() {
         row(&menu, "Run doctor…").action,
         Some(&Action::Terminal {
             command: "mac doctor".to_owned(),
-            launch: Launch::Open("/Users/me/bin/mac-doctor.command".to_owned()),
+            launch: open("/Users/me/bin/mac-doctor.command"),
         })
     );
 }
@@ -684,7 +692,7 @@ fn terminal_actions_open_warp_tab_configs_and_the_map_opens() {
             terminal_action(&settings, name),
             Action::Terminal {
                 command: terminal_command(name),
-                launch: Launch::Open(format!(
+                launch: open(&format!(
                     "warp://tab_config/mac_{}?new_window=true",
                     name.id()
                 )),

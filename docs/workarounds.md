@@ -97,8 +97,9 @@ When a reason goes away, delete the code and the entry in the same change.
   script, such as `CARGO_PKG_VERSION`, and has no environment variable for a
   dependency's git revision
   ([Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#inputs-to-the-build-script)).
-- **Here:** `build.rs` reads the `rev=` from the `rune` package's source line
-  in `Cargo.lock` and embeds it as `RUNE_REV` for the About window.
+- **Here:** `build.rs` parses `Cargo.lock` with the `toml` crate and reads the
+  `rev=` from the `rune` package's git source, embedding it as `RUNE_REV` for
+  the About window.
 - **Remove when:** Cargo provides a dependency's source revision to build
   scripts, or Rune exposes its own revision at compile time.
 - **Check:** review

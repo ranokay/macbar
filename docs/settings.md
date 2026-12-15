@@ -77,9 +77,9 @@ stays true. Turning a rule off stops its notifications.
   is a baseline, not a transition; an unreadable `mac updates` keeps the last
   known checks. Default: `false`.
 - `login_waiting`: the doctor `session` row turns `warn`, meaning a setting
-  waits for a logout and login. Default: `false`.
-  The `session` row is also a warning row: with both `doctor_warns` and
-  `login_waiting` on, its transition posts both notices.
+  waits for a logout and login. Default: `false`. When `login_waiting` is on,
+  the `session` row is left out of the warns notice so only "Log out to
+  finish" posts.
 - `click_opens`: what clicking a notification opens: `"map"` (the Map, failing
   rows first) or `"menu"` (pops the menu bar item's menu open). Default:
   `"map"`.

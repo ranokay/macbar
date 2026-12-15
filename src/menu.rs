@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use crate::mac::{Failure, Reading};
 use crate::report::{Checks, DoctorRow, Verdict};
-use crate::settings::{ActionName, Launch, Settings};
+use crate::settings::{Actions, Launch, Settings};
 use crate::signals::{Light, Signals, VerdictCounts, count};
 
 /// The most characters any label holds. An `NSMenu` is as wide as its widest
@@ -100,6 +100,52 @@ pub enum Action {
     OpenAbout,
     CheckNow,
     Quit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionName {
+    Apply,
+    Pull,
+    Diff,
+    Doctor,
+}
+
+impl ActionName {
+    pub const ALL: [ActionName; 4] = [
+        ActionName::Apply,
+        ActionName::Pull,
+        ActionName::Diff,
+        ActionName::Doctor,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ActionName::Apply => "apply",
+            ActionName::Pull => "pull",
+            ActionName::Diff => "diff",
+            ActionName::Doctor => "doctor",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ActionName::Apply => "Apply runs",
+            ActionName::Pull => "Pull and apply runs",
+            ActionName::Diff => "Show diff runs",
+            ActionName::Doctor => "Doctor runs",
+        }
+    }
+}
+
+impl Actions {
+    pub fn get(&self, name: ActionName) -> &Launch {
+        match name {
+            ActionName::Apply => &self.apply,
+            ActionName::Pull => &self.pull,
+            ActionName::Diff => &self.diff,
+            ActionName::Doctor => &self.doctor,
+        }
+    }
 }
 
 /// The `mac` command behind a terminal action, so a failed start can say what

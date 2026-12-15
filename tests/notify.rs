@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use macbar::notify::{Notice, Notifier};
 use macbar::report::{Checks, DoctorRow, UpdatePr, Updates, Verdict};
 use macbar::settings::{ClickOpens, Notify, QuietHours, TimeOfDay};
@@ -58,6 +60,17 @@ fn updates(prs: Vec<UpdatePr>) -> Signals {
 
 fn bodies(notices: &[Notice]) -> Vec<&str> {
     notices.iter().map(|notice| notice.body.as_str()).collect()
+}
+
+#[test]
+fn signals_expose_failing_and_warning_rows() {
+    let signals = doctor(vec![
+        row("nix-daemon", Verdict::Fail),
+        row("taps", Verdict::Warn),
+        row("disk", Verdict::Ok),
+    ]);
+    assert_eq!(signals.failing(), BTreeSet::from(["nix-daemon".to_owned()]));
+    assert_eq!(signals.warning(), BTreeSet::from(["taps".to_owned()]));
 }
 
 #[test]
@@ -134,7 +147,7 @@ fn doctor_warns_notifies_new_warnings_including_session() {
 }
 
 #[test]
-fn doctor_warns_and_login_waiting_each_notify_the_session_row() {
+fn login_waiting_owns_the_session_row_when_both_rules_are_on() {
     let noon = time("12:00");
     let mut notifier = Notifier::new(config(|notify| {
         notify.doctor_warns = true;
@@ -142,10 +155,18 @@ fn doctor_warns_and_login_waiting_each_notify_the_session_row() {
     }));
     let session = doctor(vec![row("session", Verdict::Warn)]);
     let notices = notifier.observe(&session, noon);
-    assert_eq!(notices.len(), 2);
-    assert_eq!(notices[0].id, "macbar-warning");
-    assert_eq!(notices[1].id, "macbar-login");
+    assert_eq!(notices.len(), 1, "only Log out to finish posts");
+    assert_eq!(notices[0].id, "macbar-login");
     assert!(notifier.observe(&session, noon).is_empty());
+
+    let both = doctor(vec![
+        row("session", Verdict::Warn),
+        row("taps", Verdict::Warn),
+    ]);
+    let notices = notifier.observe(&both, noon);
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].id, "macbar-warning");
+    assert_eq!(bodies(&notices), ["taps: taps detail"]);
 }
 
 #[test]

@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use macbar::inventory::{Inventory, Origin};
 use macbar::map::{self, Item, Section};
 use macbar::place;
+use macbar::place::EditorArgs;
 use macbar::report::{DoctorRow, Status, Verdict};
-use macbar::settings::{Editor, EditorKind, Settings};
+use macbar::settings::{AbsolutePath, Editor, EditorKind, Settings};
 use macbar::window::{self, Window};
 use rune::{Env, Runtime};
 
@@ -321,14 +322,20 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
             &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
             &code
         ),
-        Some(vec![
-            OsString::from("--goto"),
-            OsString::from("/Users/me/my dotfiles/modules/darwin/homebrew.nix:105")
-        ])
+        Some(EditorArgs {
+            args: vec![
+                OsString::from("--goto"),
+                OsString::from("/Users/me/my dotfiles/modules/darwin/homebrew.nix:105")
+            ],
+            at_line: true,
+        })
     );
     assert_eq!(
         place::editor_args(checkout, &origin(Some("flake.nix"), None), &code),
-        Some(vec![OsString::from("/Users/me/my dotfiles/flake.nix")])
+        Some(EditorArgs {
+            args: vec![OsString::from("/Users/me/my dotfiles/flake.nix")],
+            at_line: false,
+        })
     );
     assert_eq!(
         place::editor_args(
@@ -336,7 +343,10 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
             &origin(Some("flake.nix"), Some(3)),
             &code
         ),
-        Some(vec![OsString::from("/Users/me/work:12/flake.nix")])
+        Some(EditorArgs {
+            args: vec![OsString::from("/Users/me/work:12/flake.nix")],
+            at_line: false,
+        })
     );
     assert_eq!(
         place::editor_args(checkout, &origin(None, None), &code),
@@ -345,7 +355,8 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
 
     let zed = Editor {
         kind: EditorKind::Zed,
-        command: PathBuf::from("/opt/homebrew/bin/zed"),
+        command: AbsolutePath::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
+            .expect("absolute command"),
     };
     assert_eq!(
         place::editor_args(
@@ -353,14 +364,16 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
             &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
             &zed
         ),
-        Some(vec![OsString::from(
-            "/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
-        )])
+        Some(EditorArgs {
+            args: vec![OsString::from(
+                "/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
+            )],
+            at_line: true,
+        })
     );
-    assert_eq!(
-        place::file_args(PathBuf::from("/tmp/macbar.nix"), None, &zed),
-        vec![OsString::from("/tmp/macbar.nix")]
-    );
+    let open = place::file_args(PathBuf::from("/tmp/macbar.nix"), None, &zed);
+    assert_eq!(open.args, vec![OsString::from("/tmp/macbar.nix")]);
+    assert!(!open.at_line);
 }
 
 fn press(rt: &mut Runtime<Window>, key: &str) {

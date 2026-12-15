@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::report::{Checks, Verdict};
+use crate::report::Checks;
 use crate::settings::{Notify, TimeOfDay};
 use crate::signals::{Signals, count};
 
@@ -18,7 +18,6 @@ pub struct Notifier {
     config: Notify,
     failing: BTreeSet<String>,
     warning: BTreeSet<String>,
-    session_warning: bool,
     checks: BTreeMap<u64, Checks>,
 }
 
@@ -28,7 +27,6 @@ impl Notifier {
             config,
             failing: BTreeSet::new(),
             warning: BTreeSet::new(),
-            session_warning: false,
             checks: BTreeMap::new(),
         }
     }
@@ -51,41 +49,34 @@ impl Notifier {
 
     fn observe_doctor(&mut self, signals: &Signals, notices: &mut Vec<Notice>) {
         let failing = signals.failing();
-        let warning: BTreeSet<String> = signals
-            .findings()
-            .into_iter()
-            .filter(|row| row.status == Verdict::Warn)
-            .map(|row| row.id.clone())
-            .collect();
+        let warning = signals.warning();
         let new_failing: Vec<String> = failing.difference(&self.failing).cloned().collect();
-        let new_warning: Vec<String> = warning.difference(&self.warning).cloned().collect();
-        let session_warning = warning.contains("session");
-        let session_turned = session_warning && !self.session_warning;
+        let new_warning: Vec<String> = warning
+            .difference(&self.warning)
+            .filter(|id| !(self.config.login_waiting && id.as_str() == "session"))
+            .cloned()
+            .collect();
+        let session_turned = warning.contains("session") && !self.warning.contains("session");
         self.failing = failing;
         self.warning = warning;
-        self.session_warning = session_warning;
 
         if self.config.doctor_fails && !new_failing.is_empty() {
-            let body = match new_failing.as_slice() {
-                [id] => detail(signals, id).unwrap_or_else(|| format!("{id} failed")),
-                many => format!("{} failed", many.join(", ")),
-            };
-            notices.push(Notice {
-                id: "macbar-problem",
-                title: "Your Mac needs attention",
-                body,
-            });
+            notices.push(doctor_notice(
+                signals,
+                &new_failing,
+                "macbar-problem",
+                "Your Mac needs attention",
+                "failed",
+            ));
         }
         if self.config.doctor_warns && !new_warning.is_empty() {
-            let body = match new_warning.as_slice() {
-                [id] => detail(signals, id).unwrap_or_else(|| format!("{id} warned")),
-                many => format!("{} warned", many.join(", ")),
-            };
-            notices.push(Notice {
-                id: "macbar-warning",
-                title: "mac doctor reported warnings",
-                body,
-            });
+            notices.push(doctor_notice(
+                signals,
+                &new_warning,
+                "macbar-warning",
+                "mac doctor reported warnings",
+                "warned",
+            ));
         }
         if self.config.login_waiting && session_turned {
             let body = detail(signals, "session")
@@ -137,6 +128,20 @@ impl Notifier {
             body,
         });
     }
+}
+
+fn doctor_notice(
+    signals: &Signals,
+    new_ids: &[String],
+    id: &'static str,
+    title: &'static str,
+    verb: &'static str,
+) -> Notice {
+    let body = match new_ids {
+        [id] => detail(signals, id).unwrap_or_else(|| format!("{id} {verb}")),
+        many => format!("{} {verb}", many.join(", ")),
+    };
+    Notice { id, title, body }
 }
 
 fn detail(signals: &Signals, id: &str) -> Option<String> {

@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command as Process, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -19,7 +19,7 @@ use macbar::settings::{ClickOpens, Editor, Launch, Settings};
 use macbar::signals::{Light, Signals};
 use macbar::status_item::StatusItem;
 use macbar::window::{self, Page, Window};
-use rune::{App, AppHandle, AppSpec, Chrome};
+use rune::{App, AppHandle, AppSpec, Chrome, PrewarmEffects};
 use rune_notify::Notification;
 
 const TICK: Duration = Duration::from_secs(5);
@@ -29,7 +29,7 @@ const USAGE: &str = "usage: macbar --mac <path to mac> --checkout <dotfiles chec
        macbar --check-settings <settings.json>
 see docs/settings.md";
 
-enum Command {
+enum Invocation {
     Version,
     CheckSettings(PathBuf),
     Run {
@@ -56,11 +56,11 @@ fn main() -> ExitCode {
         }
     };
     let (mac, log, settings) = match command {
-        Command::Version => {
+        Invocation::Version => {
             println!("macbar {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
-        Command::CheckSettings(path) => match Settings::load(&path) {
+        Invocation::CheckSettings(path) => match Settings::load(&path) {
             Ok(_) => {
                 println!("ok");
                 return ExitCode::SUCCESS;
@@ -70,7 +70,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         },
-        Command::Run { mac, log, settings } => (mac, log, *settings),
+        Invocation::Run { mac, log, settings } => (mac, log, *settings),
     };
     if let Some(log) = &log {
         rotate(log);
@@ -96,6 +96,8 @@ fn main() -> ExitCode {
         .args(Vec::<String>::new())
         .windowless()
         .accessory()
+        // Rune isolates hover/focus layers in the Settings and About windows.
+        .prewarm_effects(PrewarmEffects::ISOLATION)
         // The traffic lights sit centred on the toolbar inside the framed pane.
         .chrome(Chrome {
             full_size_content: true,
@@ -176,7 +178,7 @@ fn path_arg(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<PathB
         .ok_or_else(|| format!("{flag} needs a path"))
 }
 
-fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
+fn parse(args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     let mut program = None;
     let mut checkout = None;
     let mut log = None;
@@ -185,7 +187,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--version" => return Ok(Command::Version),
+            "--version" => return Ok(Invocation::Version),
             "--mac" => program = Some(path_arg(&mut args, "--mac")?),
             "--checkout" => checkout = Some(path_arg(&mut args, "--checkout")?),
             "--log" => log = Some(path_arg(&mut args, "--log")?),
@@ -198,7 +200,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         if program.is_some() || checkout.is_some() || log.is_some() || settings_path.is_some() {
             return Err("--check-settings cannot be combined with other arguments".to_owned());
         }
-        return Ok(Command::CheckSettings(path));
+        return Ok(Invocation::CheckSettings(path));
     }
     let mac = Mac {
         program: program.ok_or("--mac is required")?,
@@ -209,7 +211,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         Some(path) => Settings::load(&path)?,
         None => Settings::default(),
     };
-    Ok(Command::Run {
+    Ok(Invocation::Run {
         mac,
         log,
         settings: Box::new(settings),
@@ -484,7 +486,7 @@ fn open_in_editor(
     app: Option<AppHandle<Window>>,
 ) -> io::Result<()> {
     let mut child = mac::spawn(
-        Process::new(&editor.command)
+        Command::new(editor.command.as_path())
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null()),
@@ -523,7 +525,12 @@ fn open_external(target: &OsStr) {
 }
 
 fn open_with_system(target: &OsStr) -> io::Result<()> {
-    let mut child = mac::spawn(Process::new("/usr/bin/open").arg(target))?;
+    let mut command = Command::new("/usr/bin/open");
+    command.arg(target);
+    wait_success(mac::spawn(&mut command)?)
+}
+
+fn wait_success(mut child: Child) -> io::Result<()> {
     let status = child.wait()?;
     if status.success() {
         Ok(())
@@ -538,11 +545,8 @@ fn open_with_system(target: &OsStr) -> io::Result<()> {
 fn start_terminal(command: String, launch: Launch) {
     thread::spawn(move || {
         let result = match &launch {
-            Launch::Open(target) => open_with_system(OsStr::new(target)),
-            Launch::Run(_) => launch.command_parts().map_or_else(
-                || Err(io::Error::new(io::ErrorKind::InvalidInput, "run is empty")),
-                |(program, args)| run_directly(program, args),
-            ),
+            Launch::Open(target) => open_with_system(OsStr::new(target.as_str())),
+            Launch::Run(argv) => run_directly(&argv.program, &argv.args),
         };
         if let Err(error) = result {
             eprintln!("macbar: {command} could not start: {error}");
@@ -555,18 +559,11 @@ fn start_terminal(command: String, launch: Launch) {
     });
 }
 
-fn run_directly(program: &str, args: &[String]) -> io::Result<()> {
-    let mut child = mac::spawn(
-        Process::new(program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null()),
-    )?;
-    let status = child.wait()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(status.to_string()))
-    }
+fn run_directly(program: &Path, args: &[String]) -> io::Result<()> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    wait_success(mac::spawn(&mut command)?)
 }

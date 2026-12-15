@@ -120,9 +120,10 @@ pub(super) fn detail(window: &Window, k: &Kit) -> El {
         pane = pane.child(field("Declared in", &place));
     }
     if item.section != Section::Status {
-        let at_line = place::opens_at_line(&window.checkout, &item.origin);
-        let editor = window.settings.editor.kind;
-        let label = match (editor, at_line) {
+        let editor = &window.settings.editor;
+        let at_line = place::editor_args(&window.checkout, &item.origin, editor)
+            .is_some_and(|open| open.at_line);
+        let label = match (editor.kind, at_line) {
             (EditorKind::Vscode, true) => "Open in VS Code",
             (EditorKind::Vscode, false) => "Open file in VS Code",
             (EditorKind::Zed, true) => "Open in Zed",

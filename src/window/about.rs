@@ -15,16 +15,22 @@ pub(super) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let logo = Pixels::from_rgba(144, 144, icon::app_icon(144));
     let mut detail = col().key("about-detail").gap(4.0).items_center();
     let mono = TextStyle::new(11.5, 400.0).mono().lh(16.0);
+    let body = TextStyle::new(12.5, 400.0).lh(18.0);
     let rows = [
-        ("Rune", crate::about::rune_rev().to_owned()),
-        ("Reads", "mac … --json".to_owned()),
-        ("Checkout", crate::about::checkout_display(&window.checkout)),
+        ("Rune", crate::about::rune_rev().to_owned(), true),
+        ("Reads", "mac … --json".to_owned(), true),
+        (
+            "Checkout",
+            crate::about::checkout_display(&window.checkout),
+            true,
+        ),
         (
             "Generation",
             crate::about::generation_text(window.status.as_ref()),
+            false,
         ),
     ];
-    for (label, value) in rows {
+    for (label, value, mono_value) in rows {
         detail = detail.child(
             row()
                 .gap(12.0)
@@ -36,7 +42,12 @@ pub(super) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
                         .font(k.ty.ui)
                         .color(ink3(&k)),
                 )
-                .child(text(value).font(mono).color(ink(&k)).selectable(true)),
+                .child(
+                    text(value)
+                        .font(if mono_value { mono } else { body })
+                        .color(ink(&k))
+                        .selectable(true),
+                ),
         );
     }
     let release = crate::about::release_url();
