@@ -8,10 +8,11 @@ use jiff::tz::TimeZone;
 use crate::settings::TimeOfDay;
 
 /// The local hour and minute at `time`, from the system time zone rules.
-/// Falls back to UTC when the system zone cannot be resolved.
+/// jiff caches the system zone for five minutes, so a zone change while
+/// macbar runs still takes effect, and falls back to UTC with a warning when
+/// it cannot be resolved.
 pub fn local_time(time: SystemTime) -> TimeOfDay {
-    let zone = TimeZone::try_system().unwrap_or(TimeZone::UTC);
-    local_time_in(&zone, time)
+    local_time_in(&TimeZone::system(), time)
 }
 
 fn local_time_in(zone: &TimeZone, time: SystemTime) -> TimeOfDay {

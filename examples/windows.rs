@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::process;
 
 use macbar::report::{DoctorRow, Status};
 use macbar::settings::Settings;
@@ -15,18 +16,30 @@ const SETTINGS: &str = include_str!("../tests/fixtures/settings.json");
 const STATUS: &str = include_str!("../tests/fixtures/map/status.json");
 const DOCTOR: &str = include_str!("../tests/fixtures/map/doctor.json");
 
+/// The value after `flag` (or in `flag=VALUE`); a flag with no value or an
+/// empty one is refused rather than read as absent.
 fn arg_value(flag: &str) -> Option<String> {
     let mut args = std::env::args().skip(1);
     let prefix = format!("{flag}=");
     while let Some(arg) = args.next() {
-        if arg == flag {
-            return args.next();
-        }
-        if let Some(value) = arg.strip_prefix(&prefix) {
-            return Some(value.to_owned());
-        }
+        let value = if arg == flag {
+            args.next().filter(|value| !value.starts_with("--"))
+        } else if let Some(value) = arg.strip_prefix(&prefix) {
+            Some(value.to_owned())
+        } else {
+            continue;
+        };
+        return match value {
+            Some(value) if !value.is_empty() => Some(value),
+            _ => refuse(&format!("{flag} needs a value")),
+        };
     }
     None
+}
+
+fn refuse(message: &str) -> ! {
+    eprintln!("windows: {message}");
+    process::exit(2);
 }
 
 fn settings() -> Settings {
@@ -69,13 +82,21 @@ const SCENES: &[Scene] = &[
     ("about", |state| state.page = Page::About),
 ];
 
+/// The page size of the state a scene renders, taken from the scene itself so
+/// a snapshot matches the real window. An unknown scene is refused.
 fn scene_size(scene: Option<&str>) -> (f32, f32) {
-    match scene {
-        Some("settings-notifications") => Page::Settings.size(SettingsTab::Notifications),
-        Some("settings-actions") => Page::Settings.size(SettingsTab::Actions),
-        Some("about") => Page::About.size(SettingsTab::General),
-        _ => Page::Settings.size(SettingsTab::General),
+    let mut state = init();
+    if let Some(name) = scene {
+        let Some((_, apply)) = SCENES.iter().find(|(known, _)| *known == name) else {
+            let known: Vec<&str> = SCENES.iter().map(|(known, _)| *known).collect();
+            refuse(&format!(
+                "unknown scene {name}; known: {}",
+                known.join(", ")
+            ));
+        };
+        apply(&mut state);
     }
+    state.page.size(state.settings_tab)
 }
 
 fn main() {
