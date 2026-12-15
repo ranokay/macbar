@@ -28,10 +28,18 @@ for name in "${schemas[@]}"; do
 		fail "cannot download docs/schemas/$name.schema.json at $sha"
 done
 
-# Build the new copy beside the old one and swap it in only once it is whole,
-# so a failed run leaves the committed schemas untouched.
+# Build the new copy beside the old one, then swap it in with the old one set
+# aside, so a failed run leaves the committed schemas in place.
 printf '%s\n' "$sha" >"$work/schemas/SOURCE"
-rm -rf "$root/tests/schemas.new"
-cp -R "$work/schemas" "$root/tests/schemas.new"
-rm -rf "$root/tests/schemas"
-mv "$root/tests/schemas.new" "$root/tests/schemas"
+rm -rf "$root/tests/schemas.new" "$root/tests/schemas.old"
+cp -R "$work/schemas" "$root/tests/schemas.new" ||
+	fail "cannot copy the schemas into tests/schemas.new"
+if [[ -e $root/tests/schemas ]]; then
+	mv "$root/tests/schemas" "$root/tests/schemas.old" ||
+		fail "cannot set tests/schemas aside"
+fi
+if ! mv "$root/tests/schemas.new" "$root/tests/schemas"; then
+	[[ -e $root/tests/schemas.old ]] && mv "$root/tests/schemas.old" "$root/tests/schemas"
+	fail "cannot move tests/schemas.new into place"
+fi
+rm -rf "$root/tests/schemas.old"
