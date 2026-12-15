@@ -1,26 +1,88 @@
 use std::time::SystemTime;
 
 use crate::mac::{Failure, Reading};
-use crate::report::{Checks, Updates, Verdict};
-use crate::signals::{Signals, count};
+use crate::report::{Checks, DoctorRow, Verdict};
+use crate::signals::{Light, Signals, VerdictCounts, count};
 
 /// The most characters any label holds. An `NSMenu` is as wide as its widest
 /// item, so one long reading, such as a command's error, would widen the
 /// whole menu: a longer line is cut, and its full text wraps in a submenu.
 pub const WIDTH: usize = 56;
 
+/// The 13 pt `WIDTH` scaled to the ~11 pt subtitle font.
+pub const SUBTITLE_WIDTH: usize = 66;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Good,
+    Warn,
+    Bad,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Row {
+    pub label: String,
+    pub symbol: Option<&'static str>,
+    pub tone: Option<Tone>,
+    pub value: Option<String>,
+    pub action: Option<Action>,
+    pub shortcut: Option<char>,
+    pub bold: bool,
+    pub enabled: bool,
+    pub submenu: Vec<Entry>,
+}
+
+impl Row {
+    fn value(label: &str, value: String) -> Self {
+        Self {
+            label: label.to_owned(),
+            value: Some(value),
+            ..Self::default()
+        }
+    }
+
+    fn action(symbol: &'static str, label: &str, action: Action, shortcut: Option<char>) -> Self {
+        Self {
+            label: label.to_owned(),
+            symbol: Some(symbol),
+            action: Some(action),
+            shortcut,
+            enabled: true,
+            ..Self::default()
+        }
+    }
+
+    fn read_only(label: &str, symbol: &'static str, value: String) -> Self {
+        Self {
+            label: label.to_owned(),
+            symbol: Some(symbol),
+            value: Some(value),
+            action: Some(Action::OpenMap),
+            enabled: true,
+            ..Self::default()
+        }
+    }
+
+    fn disabled(label: &str) -> Self {
+        Self {
+            label: label.to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
-    Info(String),
-    Action {
+    Header {
+        title: String,
+        subtitle: String,
         action: Action,
-        label: String,
-        enabled: bool,
+        light: Light,
     },
-    Submenu {
-        label: String,
-        entries: Vec<Entry>,
-    },
+    Section(String),
+    Row(Row),
+    Note(String),
     Separator,
 }
 
@@ -30,28 +92,6 @@ pub enum Action {
     OpenMap,
     CheckNow,
     Quit,
-}
-
-impl Action {
-    pub fn id(&self) -> String {
-        match self {
-            Action::Open(url) => format!("open:{url}"),
-            Action::OpenMap => "map".to_owned(),
-            Action::CheckNow => "check".to_owned(),
-            Action::Quit => "quit".to_owned(),
-        }
-    }
-
-    pub fn from_id(id: &str) -> Option<Action> {
-        match id {
-            "map" => Some(Action::OpenMap),
-            "check" => Some(Action::CheckNow),
-            "quit" => Some(Action::Quit),
-            _ => id
-                .strip_prefix("open:")
-                .map(|url| Action::Open(url.to_owned())),
-        }
-    }
 }
 
 pub fn terminal_action(name: &str) -> Action {
@@ -71,109 +111,180 @@ pub fn terminal_command(url: &str) -> Option<String> {
 }
 
 pub fn build(signals: &Signals, now: SystemTime) -> Vec<Entry> {
-    let mut menu = vec![
-        Entry::Info(signals.light().title().to_owned()),
-        Entry::Separator,
-    ];
-    menu.extend(not_applied(signals));
-    menu.push(Entry::Separator);
-    menu.extend(update_prs(signals.updates.as_ref()));
-    menu.push(Entry::Separator);
+    let mut menu = vec![header(signals), Entry::Separator];
+    menu.extend(action_rows(signals));
+    menu.extend(checkout(signals));
+    menu.extend(update_prs(signals));
     menu.extend(doctor(signals));
-    menu.push(Entry::Separator);
     menu.extend(machine(signals));
-    menu.push(Entry::Separator);
     menu.extend([
-        action(terminal_action("apply"), "Apply…"),
-        // Fast-forwards the checkout to GitHub's main first; only useful when
-        // the checkout is behind.
-        Entry::Action {
-            action: terminal_action("pull"),
-            label: "Pull and apply…".to_owned(),
-            enabled: signals.checkout_behind().is_some_and(|n| n > 0),
-        },
-        action(terminal_action("diff"), "Show diff…"),
-        action(terminal_action("doctor"), "Run doctor…"),
-        action(Action::OpenMap, "Open Map…"),
+        Entry::Row(Row::action("map", "Open Map…", Action::OpenMap, Some('m'))),
         Entry::Separator,
-        Entry::Info(checked(signals, now)),
-        action(Action::CheckNow, "Check now"),
-        action(Action::Quit, "Quit"),
+        Entry::Row(Row {
+            symbol: Some("arrow.triangle.2.circlepath"),
+            ..Row::disabled(&checked(signals, now))
+        }),
+        Entry::Row(Row::action(
+            "arrow.triangle.2.circlepath",
+            "Check now",
+            Action::CheckNow,
+            Some('r'),
+        )),
+        Entry::Separator,
+        Entry::Row(Row::action("power", "Quit macbar", Action::Quit, Some('q'))),
     ]);
     menu.into_iter().map(fit).collect()
 }
 
-/// Holds an entry to `WIDTH`: a long line keeps its start and lists its full
-/// text, wrapped, in a submenu; a long action or submenu label is cut.
-fn fit(entry: Entry) -> Entry {
-    match entry {
-        Entry::Info(text) if text.chars().count() > WIDTH => Entry::Submenu {
-            label: shorten(&text, WIDTH),
-            entries: wrap(&text).into_iter().map(Entry::Info).collect(),
-        },
-        Entry::Action {
-            action,
-            label,
-            enabled,
-        } => Entry::Action {
-            action,
-            label: shorten(&label, WIDTH),
-            enabled,
-        },
-        Entry::Submenu { label, entries } => Entry::Submenu {
-            label: shorten(&label, WIDTH),
-            entries: entries.into_iter().map(fit).collect(),
-        },
-        entry => entry,
+fn header(signals: &Signals) -> Entry {
+    let light = signals.light();
+    Entry::Header {
+        title: light.title().to_owned(),
+        subtitle: subtitle(&signals.reasons()),
+        action: Action::OpenMap,
+        light,
     }
 }
 
-/// A reading that failed: the line says so, and its submenu gives the reason.
-fn cant_tell(name: &str, failure: &Failure) -> Entry {
-    Entry::Submenu {
-        label: format!("{name}: can't tell"),
-        entries: wrap(&failure.reason).into_iter().map(Entry::Info).collect(),
+fn more(remaining: usize) -> String {
+    if remaining == 0 {
+        String::new()
+    } else {
+        format!(" · +{remaining} more")
     }
 }
 
-fn action(action: Action, label: &str) -> Entry {
-    Entry::Action {
-        action,
-        label: label.to_owned(),
-        enabled: true,
+pub fn subtitle(reasons: &[String]) -> String {
+    let mut subtitle = String::new();
+    let mut used = 0;
+    for (index, reason) in reasons.iter().enumerate() {
+        let remaining = reasons.len() - index - 1;
+        let suffix = more(remaining);
+        let separator = if used == 0 { "" } else { " · " };
+        let needed = subtitle.chars().count()
+            + separator.chars().count()
+            + reason.chars().count()
+            + suffix.chars().count();
+        if needed <= SUBTITLE_WIDTH {
+            subtitle.push_str(separator);
+            subtitle.push_str(reason);
+            used = index + 1;
+        } else if used == 0 {
+            let width = SUBTITLE_WIDTH.saturating_sub(suffix.chars().count());
+            let mut summary = shorten(reason, width);
+            summary.push_str(&suffix);
+            return summary;
+        } else {
+            break;
+        }
+    }
+    if used < reasons.len() {
+        subtitle.push_str(&more(reasons.len() - used));
+    }
+    if subtitle.is_empty() {
+        "Nothing needs attention".to_owned()
+    } else {
+        subtitle
     }
 }
 
-fn not_applied(signals: &Signals) -> Vec<Entry> {
-    let head = match &signals.status {
+fn action_rows(signals: &Signals) -> Vec<Entry> {
+    let apply = match &signals.status {
+        Some(Ok(status)) => status
+            .commits_behind_head
+            .filter(|n| *n > 0)
+            .map(|n| format!("Apply {}…", count(n as usize, "commit", "commits"))),
+        _ => None,
+    };
+    let mut apply_row = Row::action(
+        "apple.terminal",
+        apply.as_deref().unwrap_or("Apply…"),
+        terminal_action("apply"),
+        Some('a'),
+    );
+    apply_row.bold = true;
+    let mut rows = vec![Entry::Row(apply_row)];
+    // Fast-forwards the checkout to GitHub's main first; only offered when
+    // the checkout is behind.
+    if signals.checkout_behind().is_some_and(|n| n > 0) {
+        rows.push(Entry::Row(Row::action(
+            "arrow.triangle.pull",
+            "Pull and apply…",
+            terminal_action("pull"),
+            None,
+        )));
+    }
+    rows.push(Entry::Row(Row::action(
+        "plus.forwardslash.minus",
+        "Show diff…",
+        terminal_action("diff"),
+        Some('d'),
+    )));
+    rows
+}
+
+fn reading<T>(
+    reading: &Option<Reading<T>>,
+    failed: &str,
+    value: impl FnOnce(&T) -> String,
+) -> String {
+    match reading {
         None => "not read yet".to_owned(),
-        Some(Err(_)) => "unknown (mac status failed)".to_owned(),
-        Some(Ok(status)) => match (status.commits_behind_head, &status.revision) {
+        Some(Err(_)) => format!("unknown ({failed})"),
+        Some(Ok(reading)) => value(reading),
+    }
+}
+
+fn checkout(signals: &Signals) -> Vec<Entry> {
+    let head = reading(&signals.status, "mac status failed", |status| {
+        match (status.commits_behind_head, &status.revision) {
             (Some(n), _) => commits(n),
             (None, None) => "unknown (no recorded commit)".to_owned(),
             (None, Some(_)) => "unknown (commit not on HEAD)".to_owned(),
-        },
-    };
-    let main = match &signals.updates {
-        None => "not read yet".to_owned(),
-        Some(Err(_)) => "unknown (mac updates failed)".to_owned(),
-        Some(Ok(updates)) => match updates.commits_behind_main {
+        }
+    });
+    let main = reading(
+        &signals.updates,
+        "mac updates failed",
+        |updates| match updates.commits_behind_main {
             Some(n) => commits(n),
             None => "unknown (GitHub can't compare)".to_owned(),
         },
-    };
-    let checkout = match &signals.updates {
-        None => "not read yet".to_owned(),
-        Some(Err(_)) => "unknown (mac updates failed)".to_owned(),
-        Some(Ok(updates)) => match updates.checkout_behind_main {
-            Some(n) => commits(n),
+    );
+    let behind = reading(
+        &signals.updates,
+        "mac updates failed",
+        |updates| match updates.checkout_behind_main {
+            Some(0) => "up to date".to_owned(),
+            Some(n) => count(n as usize, "commit", "commits"),
             None => "unknown (GitHub can't compare)".to_owned(),
         },
-    };
+    );
+    let uncommitted = reading(&signals.status, "mac status failed", |status| {
+        count(status.dirty_files as usize, "file", "files")
+    });
     vec![
-        Entry::Info(format!("Not applied from HEAD: {head}")),
-        Entry::Info(format!("Not applied from main: {main}")),
-        Entry::Info(format!("Checkout behind GitHub: {checkout}")),
+        Entry::Section("Checkout".to_owned()),
+        Entry::Row(Row::read_only(
+            "Not applied from HEAD",
+            "arrow.triangle.branch",
+            head,
+        )),
+        Entry::Row(Row::read_only(
+            "Not applied from main",
+            "arrow.triangle.merge",
+            main,
+        )),
+        Entry::Row(Row::read_only(
+            "Behind GitHub",
+            "icloud.and.arrow.down",
+            behind,
+        )),
+        Entry::Row(Row::read_only(
+            "Uncommitted",
+            "square.and.pencil",
+            uncommitted,
+        )),
     ]
 }
 
@@ -185,97 +296,155 @@ fn commits(n: u64) -> String {
     }
 }
 
-fn update_prs(updates: Option<&Reading<Updates>>) -> Vec<Entry> {
-    match updates {
-        None => vec![Entry::Info("Update PRs: not read yet".to_owned())],
-        Some(Err(failure)) => vec![cant_tell("Update PRs", failure)],
+fn update_prs(signals: &Signals) -> Vec<Entry> {
+    let mut entries = vec![Entry::Section("Update PRs".to_owned())];
+    match &signals.updates {
+        None => entries.push(Entry::Row(Row::disabled("Not read yet"))),
+        Some(Err(failure)) => entries.push(Entry::Row(cant_tell_row("Can't tell", failure))),
         Some(Ok(updates)) if updates.prs.is_empty() => {
-            vec![Entry::Info("Update PRs: none open".to_owned())]
+            entries.push(Entry::Row(Row::disabled("None open")));
         }
         Some(Ok(updates)) => {
-            let mut entries = vec![Entry::Info("Update PRs:".to_owned())];
             entries.extend(updates.prs.iter().map(|pr| {
-                let checks = match pr.checks {
+                let value = match pr.checks {
                     Checks::Passing => "passing",
                     Checks::Pending => "pending",
                     Checks::Failing => "failing",
                 };
-                let number = format!("#{} ", pr.number);
-                let checks = format!(" — {checks}");
-                let room = WIDTH.saturating_sub(number.chars().count() + checks.chars().count());
-                Entry::Action {
-                    action: Action::Open(pr.url.clone()),
-                    label: format!("{number}{}{checks}", shorten(&pr.title, room)),
+                Entry::Row(Row {
+                    label: format!("#{} {}", pr.number, pr.title),
+                    symbol: Some("arrow.triangle.pull"),
+                    value: Some(value.to_owned()),
+                    action: Some(Action::Open(pr.url.clone())),
                     enabled: true,
-                }
+                    ..Row::default()
+                })
             }));
-            entries
         }
     }
+    entries
 }
 
 fn doctor(signals: &Signals) -> Vec<Entry> {
-    match &signals.doctor {
-        None => vec![Entry::Info("Doctor: not read yet".to_owned())],
-        Some(Err(failure)) => vec![cant_tell("Doctor", failure)],
-        Some(Ok(rows)) => {
+    let (title, status_entries) = match &signals.doctor {
+        None => (
+            "Doctor".to_owned(),
+            vec![Entry::Row(Row::disabled("Not read yet"))],
+        ),
+        Some(Err(failure)) => (
+            "Doctor".to_owned(),
+            vec![Entry::Row(cant_tell_row("Can't tell", failure))],
+        ),
+        Some(Ok(_)) => {
+            let counts = signals.verdict_counts();
             let findings = signals.findings();
-            if findings.is_empty() {
-                return vec![Entry::Info(format!(
-                    "Doctor: all {} pass",
-                    count(rows.len(), "check", "checks")
-                ))];
-            }
-            let mut entries = vec![Entry::Info(format!(
-                "Doctor: {}",
-                count(findings.len(), "finding", "findings")
-            ))];
-            entries.extend(findings.into_iter().map(|row| Entry::Submenu {
-                label: format!("{} {}", verdict(row.status), row.id),
-                entries: wrap(&row.detail).into_iter().map(Entry::Info).collect(),
-            }));
-            entries
+            let title = doctor_title(counts);
+            let entries = findings.into_iter().map(finding_row).collect();
+            (title, entries)
         }
-    }
+    };
+    let mut entries = vec![Entry::Section(title)];
+    entries.extend(status_entries);
+    entries.push(Entry::Row(Row::action(
+        "waveform.path.ecg",
+        "Run doctor…",
+        terminal_action("doctor"),
+        None,
+    )));
+    entries
 }
 
-fn verdict(status: Verdict) -> &'static str {
-    match status {
-        Verdict::Ok => "ok",
-        Verdict::Warn => "warn",
-        Verdict::Fail => "fail",
-        Verdict::Unknown => "unknown",
+fn doctor_title(counts: VerdictCounts) -> String {
+    let total = counts.ok + counts.warn + counts.fail + counts.unknown;
+    if counts.warn == 0 && counts.fail == 0 && counts.unknown == 0 {
+        return format!("Doctor · all {total} pass");
     }
+    let mut parts = Vec::new();
+    if counts.ok > 0 {
+        parts.push(format!("{} ok", counts.ok));
+    }
+    if counts.warn > 0 {
+        parts.push(count(counts.warn, "warning", "warnings"));
+    }
+    if counts.fail > 0 {
+        parts.push(count(counts.fail, "failure", "failures"));
+    }
+    if counts.unknown > 0 {
+        parts.push(format!("{} unknown", counts.unknown));
+    }
+    format!("Doctor · {}", parts.join(", "))
+}
+
+fn finding_row(row: &DoctorRow) -> Entry {
+    let tone = match row.status {
+        Verdict::Ok => Tone::Good,
+        Verdict::Warn => Tone::Warn,
+        Verdict::Fail => Tone::Bad,
+        Verdict::Unknown => Tone::Unknown,
+    };
+    let short = row.detail.split(';').next().unwrap_or_default().trim();
+    let label = if short.is_empty() {
+        row.id.clone()
+    } else {
+        format!("{}: {short}", row.id)
+    };
+    let mut submenu: Vec<Entry> = wrap(&row.detail).into_iter().map(Entry::Note).collect();
+    submenu.push(Entry::Separator);
+    submenu.push(Entry::Row(Row::action(
+        "map",
+        "Show in Map…",
+        Action::OpenMap,
+        None,
+    )));
+    Entry::Row(Row {
+        label,
+        tone: Some(tone),
+        enabled: true,
+        submenu,
+        ..Row::default()
+    })
 }
 
 fn machine(signals: &Signals) -> Vec<Entry> {
-    let status = match &signals.status {
-        None => return vec![Entry::Info("Status: not read yet".to_owned())],
-        Some(Err(failure)) => return vec![cant_tell("Status", failure)],
-        Some(Ok(status)) => status,
-    };
-    let lock = match status.flake_lock_age_days {
-        Some(days) => format!("flake.lock: {} old", count(days as usize, "day", "days")),
-        None => "flake.lock: age unknown".to_owned(),
-    };
-    let agents = status
-        .agents
-        .iter()
-        .map(|(name, version)| Entry::Info(format!("{name} {version}")))
-        .collect();
-    vec![
-        Entry::Info(format!("Disk: {} GiB free", status.free_gib)),
-        Entry::Info(format!("/nix: {}", status.nix_store)),
-        Entry::Info(lock),
-        Entry::Info(format!(
-            "Uncommitted: {}",
-            count(status.dirty_files as usize, "file", "files")
-        )),
-        Entry::Submenu {
-            label: "Agent versions".to_owned(),
-            entries: agents,
-        },
-    ]
+    let mut entries = vec![Entry::Section("Machine".to_owned())];
+    match &signals.status {
+        None => entries.push(Entry::Row(Row::value("Status", "not read yet".to_owned()))),
+        Some(Err(failure)) => entries.push(Entry::Row(Row {
+            value: Some("can't tell".to_owned()),
+            ..cant_tell_row("Status", failure)
+        })),
+        Some(Ok(status)) => {
+            entries.push(Entry::Row(Row::read_only(
+                "Disk free",
+                "internaldrive",
+                format!("{} GiB", status.free_gib),
+            )));
+            entries.push(Entry::Row(Row::read_only(
+                "/nix store",
+                "cylinder",
+                status.nix_store.clone(),
+            )));
+            let lock = match status.flake_lock_age_days {
+                Some(days) => format!("{} old", count(days as usize, "day", "days")),
+                None => "age unknown".to_owned(),
+            };
+            entries.push(Entry::Row(Row::read_only("flake.lock", "clock", lock)));
+            let agents = status
+                .agents
+                .iter()
+                .map(|(name, version)| Entry::Row(Row::value(name, version.clone())))
+                .collect();
+            entries.push(Entry::Row(Row {
+                label: "Agents".to_owned(),
+                symbol: Some("chevron.left.forwardslash.chevron.right"),
+                value: Some(status.agents.len().to_string()),
+                enabled: true,
+                submenu: agents,
+                ..Row::default()
+            }));
+        }
+    }
+    entries
 }
 
 fn checked(signals: &Signals, now: SystemTime) -> String {
@@ -290,6 +459,45 @@ fn checked(signals: &Signals, now: SystemTime) -> String {
         0 => "Checked just now".to_owned(),
         1 => "Checked 1 min ago".to_owned(),
         n => format!("Checked {n} min ago"),
+    }
+}
+
+fn cant_tell_row(label: &str, failure: &Failure) -> Row {
+    Row {
+        label: label.to_owned(),
+        tone: Some(Tone::Unknown),
+        enabled: true,
+        submenu: notes(&failure.reason),
+        ..Row::default()
+    }
+}
+
+fn notes(text: &str) -> Vec<Entry> {
+    wrap(text).into_iter().map(Entry::Note).collect()
+}
+
+fn fit(entry: Entry) -> Entry {
+    match entry {
+        Entry::Header {
+            title,
+            subtitle,
+            action,
+            light,
+        } => Entry::Header {
+            title: shorten(&title, WIDTH),
+            subtitle,
+            action,
+            light,
+        },
+        Entry::Section(title) => Entry::Section(shorten(&title, WIDTH)),
+        Entry::Row(mut row) => {
+            row.label = shorten(&row.label, WIDTH);
+            row.value = row.value.map(|value| shorten(&value, WIDTH));
+            row.submenu = row.submenu.into_iter().map(fit).collect();
+            Entry::Row(row)
+        }
+        Entry::Note(text) => Entry::Note(shorten(&text, WIDTH)),
+        Entry::Separator => Entry::Separator,
     }
 }
 

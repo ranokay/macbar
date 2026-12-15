@@ -32,7 +32,7 @@ Read-only. It reports the pid, scenario, binary, current state line, menu bar po
 ```sh
 mise run verify:macbar -- open-menu
 mise run verify:macbar -- screenshot --out "$(~/.agents/skills/evidence/scripts/evidence path)/menu-todo.png"
-mise run verify:macbar -- open-submenu "Agent versions"
+mise run verify:macbar -- open-submenu "Agents"
 mise run verify:macbar -- screenshot --out "$(~/.agents/skills/evidence/scripts/evidence path)/menu-agents.png"
 mise run verify:macbar -- close-menu
 ```

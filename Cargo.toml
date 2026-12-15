@@ -9,6 +9,46 @@ license = "MIT"
 publish = false
 
 [dependencies]
+dispatch2 = "0.3"
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-core-foundation",
+  "NSAccessibility",
+  "NSAccessibilityProtocols",
+  "NSAttributedString",
+  "NSBitmapImageRep",
+  "NSButton",
+  "NSCell",
+  "NSColor",
+  "NSColorSpace",
+  "NSControl",
+  "NSEvent",
+  "NSFont",
+  "NSFontDescriptor",
+  "NSGraphics",
+  "NSImage",
+  "NSImageRep",
+  "NSMenu",
+  "NSMenuItem",
+  "NSMenuItemBadge",
+  "NSResponder",
+  "NSScreen",
+  "NSStatusBar",
+  "NSStatusBarButton",
+  "NSStatusItem",
+  "NSView",
+  "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSAttributedString",
+  "NSDictionary",
+  "NSGeometry",
+  "NSObject",
+  "NSString",
+] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24", default-features = false }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }

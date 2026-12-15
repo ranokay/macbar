@@ -27,7 +27,7 @@ This directory is the maintained source for verifying what macbar's menu bar ite
 | --- | --- | --- |
 | icon | [icon.md](icon.md) | The four icon states |
 | menu | [menu.md](menu.md) | The signals the menu lists |
-| actions | [actions.md](actions.md) | Update PR links, terminal actions, Open Map…, Quit |
+| actions | [actions.md](actions.md) | Update PR links, terminal actions, Open Map…, Quit macbar |
 | map | [map.md](map.md) | The Map window, rendered headless |
 | refresh | [refresh.md](refresh.md) | Check now and the checked line |
 | notification | [notification.md](notification.md) | The problem notification |

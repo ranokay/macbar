@@ -9,15 +9,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use macbar::icon;
 use macbar::mac::{self, Failure, Mac, Reading, Subcommand};
 use macbar::menu::{self, Action, Entry};
 use macbar::place;
 use macbar::report::{DoctorRow, Status, Updates};
 use macbar::schedule::{Due, Observation, Schedule};
 use macbar::signals::{self, Light, Signals};
+use macbar::status_item::StatusItem;
 use macbar::window::{self, Window};
-use rune::{App, AppHandle, AppSpec, Chrome, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use rune::{App, AppHandle, AppSpec, Chrome};
 use rune_notify::Notification;
 
 const TICK: Duration = Duration::from_secs(5);
@@ -74,49 +74,30 @@ fn main() -> ExitCode {
         .on_close(window::closed)
         .on_quit_request_with_reason(window::quit_request);
     let signals: Shared<Signals> = Arc::default();
-    let tray: Shared<Option<Tray>> = Arc::default();
     let (sender, receiver) = mpsc::channel();
-    let spec = TraySpec::new("com.ranokay.macbar", "macbar", tray_icon(Light::CantTell))
-        .tooltip(signals_of(&signals).summary())
-        .menu(tray_menu(&menu::build(
-            &signals_of(&signals),
-            SystemTime::now(),
-        )))
-        .menu_on_primary_click(true);
-    let handler = {
+    let on_action: Arc<dyn Fn(Action) + Send + Sync> = {
         let signals = Arc::clone(&signals);
-        let tray = Arc::clone(&tray);
         let app = app.handle();
         let sender = sender.clone();
         let mac = mac.clone();
-        move |event| match event {
-            TrayEvent::MenuOpened => {
-                let entries = menu::build(&signals_of(&signals), SystemTime::now());
-                if let Some(tray) = tray.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
-                    tray.set_menu(tray_menu(&entries));
+        Arc::new(move |action: Action| match action {
+            Action::Open(url) => open(url),
+            Action::CheckNow => {
+                if sender.send(Message::CheckNow).is_err() {
+                    eprintln!("macbar: the refresh thread has stopped");
                 }
             }
-            TrayEvent::Menu(id) => match Action::from_id(&id) {
-                Some(Action::Open(url)) => open(url),
-                Some(Action::CheckNow) => {
-                    if sender.send(Message::CheckNow).is_err() {
-                        eprintln!("macbar: the refresh thread has stopped");
-                    }
-                }
-                Some(Action::OpenMap) => open_map(&app, &mac, &signals),
-                Some(Action::Quit) => app.quit(),
-                None => eprintln!("macbar: no action for menu item {id}"),
-            },
-            _ => {}
-        }
+            Action::OpenMap => open_map(&app, &mac, &signals),
+            Action::Quit => app.quit(),
+        })
     };
-    match Tray::new(spec, handler) {
-        Ok(created) => *tray.lock().unwrap_or_else(PoisonError::into_inner) = Some(created),
+    let status = match StatusItem::new(Arc::clone(&signals), on_action) {
+        Ok(item) => item,
         Err(err) => {
             eprintln!("macbar: the menu bar item could not be created: {err}");
             return ExitCode::FAILURE;
         }
-    }
+    };
     if rune_notify::available() {
         // A click on a problem notification opens the Map, where the failing
         // rows are listed first.
@@ -132,12 +113,11 @@ fn main() -> ExitCode {
     }
     {
         let signals = Arc::clone(&signals);
-        let tray = Arc::clone(&tray);
         let app = app.handle();
-        thread::spawn(move || refresh(mac, signals, tray, app, sender, receiver));
+        thread::spawn(move || refresh(mac, signals, status, app, sender, receiver));
     }
     app.run();
-    drop(tray.lock().unwrap_or_else(PoisonError::into_inner).take());
+    status.remove();
     ExitCode::SUCCESS
 }
 
@@ -249,7 +229,7 @@ fn signals_of(signals: &Shared<Signals>) -> Signals {
 fn refresh(
     mac: Mac,
     signals: Shared<Signals>,
-    tray: Shared<Option<Tray>>,
+    status: StatusItem,
     app: AppHandle<Window>,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
@@ -324,7 +304,7 @@ fn refresh(
             signals.checking = running.local || running.updates;
             signals.clone()
         };
-        show(&current, &mut shown, &tray, &app);
+        show(&current, &mut shown, &status);
     }
 }
 
@@ -369,56 +349,35 @@ struct Shown {
     summary: String,
     /// The rows failing at the last reading, so each new failure notifies once.
     failing: BTreeSet<String>,
+    /// The menu as last built, so an open menu is rebuilt only when it changes.
+    entries: Vec<Entry>,
 }
 
-fn show(
-    signals: &Signals,
-    shown: &mut Shown,
-    shared: &Shared<Option<Tray>>,
-    app: &AppHandle<Window>,
-) {
+fn show(signals: &Signals, shown: &mut Shown, status: &StatusItem) {
     let light = signals.light();
     let summary = signals.summary();
-    let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(tray) = guard.as_ref() else {
-        return;
-    };
     if shown.summary != summary {
         eprintln!("macbar: {summary}");
-        tray.set_tooltip(&summary);
+        status.set_tooltip(summary.clone());
     }
     if shown.light != Some(light) {
-        if let Err(err) = tray.set_icon(tray_icon(light)) {
-            eprintln!("macbar: the icon could not change: {err}");
-        }
-        tray.set_accessibility_label(format!("macbar: {}", light.title()));
-        log_position(shared, app);
+        status.set_icon(light);
     }
     let failing = signals.failing();
     let new = signals::newly_failing(&shown.failing, &failing);
     if !new.is_empty() {
         notify_failing(signals, &new);
     }
-    tray.set_menu(tray_menu(&menu::build(signals, SystemTime::now())));
+    let entries = menu::build(signals, SystemTime::now());
+    if shown.entries != entries {
+        status.refresh_menu();
+    }
     *shown = Shown {
         light: Some(light),
         summary,
         failing,
+        entries,
     };
-}
-
-fn log_position(shared: &Shared<Option<Tray>>, app: &AppHandle<Window>) {
-    let shared = Arc::clone(shared);
-    app.update_if(move |_, _| {
-        let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        match guard.as_ref().and_then(Tray::rect) {
-            Some([x, y, width, height]) => {
-                eprintln!("macbar: menu bar item at {x},{y} size {width}x{height}");
-            }
-            None => eprintln!("macbar: menu bar item position unknown"),
-        }
-        false
-    });
 }
 
 /// One notification per new failure set: a single row says what failed, more
@@ -494,32 +453,4 @@ fn open(url: String) {
             );
         }
     });
-}
-
-fn tray_icon(light: Light) -> TrayIcon {
-    let glyph = icon::glyph(light);
-    TrayIcon::rgba(icon::SIZE, icon::SIZE, glyph.rgba).template(glyph.template)
-}
-
-fn tray_menu(entries: &[Entry]) -> Vec<TrayItem> {
-    items(entries, "info")
-}
-
-fn items(entries: &[Entry], path: &str) -> Vec<TrayItem> {
-    entries
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| match entry {
-            Entry::Info(label) => TrayItem::action(format!("{path}.{index}"), label).enabled(false),
-            Entry::Action {
-                action,
-                label,
-                enabled,
-            } => TrayItem::action(action.id(), label).enabled(*enabled),
-            Entry::Submenu { label, entries } => {
-                TrayItem::submenu(label, items(entries, &format!("{path}.{index}")))
-            }
-            Entry::Separator => TrayItem::Separator,
-        })
-        .collect()
 }

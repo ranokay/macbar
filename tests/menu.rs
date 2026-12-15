@@ -4,7 +4,10 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use macbar::mac::{Failure, Subcommand, interpret};
-use macbar::menu::{self, Action, Entry, WIDTH, terminal_action, terminal_command};
+use macbar::menu::{
+    self, Action, Entry, Row, SUBTITLE_WIDTH, Tone, WIDTH, terminal_action, terminal_command,
+};
+use macbar::report::{Checks, UpdatePr, Updates};
 use macbar::signals::{Light, Signals, newly_failing};
 
 fn fixture(scenario: &str, subcommand: Subcommand) -> (Option<i32>, Vec<u8>, Vec<u8>) {
@@ -45,37 +48,148 @@ fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000)
 }
 
-fn labels(entries: &[Entry]) -> Vec<String> {
+#[derive(Clone, Copy)]
+struct RowRef<'a> {
+    label: &'a str,
+    symbol: Option<&'static str>,
+    tone: Option<Tone>,
+    value: Option<&'a str>,
+    action: Option<&'a Action>,
+    shortcut: Option<char>,
+    bold: bool,
+    enabled: bool,
+    submenu: &'a [Entry],
+}
+
+fn row_ref(row: &Row) -> RowRef<'_> {
+    RowRef {
+        label: &row.label,
+        symbol: row.symbol,
+        tone: row.tone,
+        value: row.value.as_deref(),
+        action: row.action.as_ref(),
+        shortcut: row.shortcut,
+        bold: row.bold,
+        enabled: row.enabled,
+        submenu: &row.submenu,
+    }
+}
+
+fn rows<'a>(entries: &'a [Entry]) -> impl Iterator<Item = RowRef<'a>> {
+    entries.iter().filter_map(|entry| match entry {
+        Entry::Row(row) => Some(row_ref(row)),
+        _ => None,
+    })
+}
+
+fn row<'a>(entries: &'a [Entry], label: &str) -> RowRef<'a> {
+    rows(entries)
+        .find(|row| row.label == label)
+        .unwrap_or_else(|| panic!("no row labelled {label}"))
+}
+
+fn row_starting<'a>(entries: &'a [Entry], prefix: &str) -> RowRef<'a> {
+    rows(entries)
+        .find(|row| row.label.starts_with(prefix))
+        .unwrap_or_else(|| panic!("no row starting with {prefix}"))
+}
+
+fn has_row_starting(entries: &[Entry], prefix: &str) -> bool {
     entries
         .iter()
-        .flat_map(|entry| match entry {
-            Entry::Info(label) | Entry::Action { label, .. } => vec![label.clone()],
-            Entry::Submenu { label, entries } => {
-                let mut all = vec![label.clone()];
-                all.extend(
-                    labels(entries)
-                        .into_iter()
-                        .map(|inner| format!("  {inner}")),
-                );
-                all
-            }
-            Entry::Separator => vec!["—".to_owned()],
+        .any(|entry| matches!(entry, Entry::Row(row) if row.label.starts_with(prefix)))
+}
+
+fn header(entries: &[Entry]) -> (&str, &str) {
+    entries
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Header {
+                title, subtitle, ..
+            } => Some((title.as_str(), subtitle.as_str())),
+            _ => None,
+        })
+        .expect("a header")
+}
+
+fn header_action(entries: &[Entry]) -> &Action {
+    entries
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Header { action, .. } => Some(action),
+            _ => None,
+        })
+        .expect("a header action")
+}
+
+fn header_light(entries: &[Entry]) -> Light {
+    entries
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Header { light, .. } => Some(*light),
+            _ => None,
+        })
+        .expect("a header light")
+}
+
+fn sections(entries: &[Entry]) -> Vec<&str> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Section(title) => Some(title.as_str()),
+            _ => None,
         })
         .collect()
 }
 
-fn action<'a>(entries: &'a [Entry], label: &str) -> (&'a Action, bool) {
+fn notes(entries: &[Entry]) -> Vec<&str> {
     entries
         .iter()
-        .find_map(|entry| match entry {
-            Entry::Action {
-                action,
-                label: found,
-                enabled,
-            } if found == label => Some((action, *enabled)),
+        .filter_map(|entry| match entry {
+            Entry::Note(text) => Some(text.as_str()),
             _ => None,
         })
-        .unwrap_or_else(|| panic!("no action labelled {label}"))
+        .collect()
+}
+
+fn assert_fits_width(entries: &[Entry]) {
+    for entry in entries {
+        match entry {
+            Entry::Header {
+                title, subtitle, ..
+            } => {
+                assert!(title.chars().count() <= WIDTH, "{title}");
+                assert!(
+                    subtitle.chars().count() <= SUBTITLE_WIDTH,
+                    "{subtitle} is wider than {SUBTITLE_WIDTH}"
+                );
+            }
+            Entry::Section(title) => {
+                assert!(title.chars().count() <= WIDTH, "{title}");
+            }
+            Entry::Row(row) => {
+                assert!(row.label.chars().count() <= WIDTH, "{}", row.label);
+                if let Some(value) = &row.value {
+                    assert!(value.chars().count() <= WIDTH, "{value}");
+                }
+                assert_fits_width(&row.submenu);
+            }
+            Entry::Note(text) => {
+                assert!(text.chars().count() <= WIDTH, "{text}");
+            }
+            Entry::Separator => {}
+        }
+    }
+}
+
+fn action<'a>(entries: &'a [Entry], label: &str) -> (&'a Action, bool) {
+    let found = row(entries, label);
+    (
+        found
+            .action
+            .unwrap_or_else(|| panic!("no action labelled {label}")),
+        found.enabled,
+    )
 }
 
 #[test]
@@ -91,74 +205,269 @@ fn each_scenario_lights_its_state() {
 }
 
 #[test]
-fn all_clear_menu_lists_every_signal() {
+fn all_clear_menu_lists_every_section_and_value() {
     let menu = menu::build(&signals("clear"), now());
+    assert_eq!(header(&menu), ("All clear", "Nothing needs attention"));
     assert_eq!(
-        labels(&menu),
-        [
-            "All clear",
-            "—",
-            "Not applied from HEAD: none",
-            "Not applied from main: none",
-            "Checkout behind GitHub: none",
-            "—",
-            "Update PRs: none open",
-            "—",
-            "Doctor: all 3 checks pass",
-            "—",
-            "Disk: 111 GiB free",
-            "/nix: 21.5G",
-            "flake.lock: 3 days old",
-            "Uncommitted: 0 files",
-            "Agent versions",
-            "  claude 2.1.339 (Claude Code)",
-            "  codex 0.174.0",
-            "  opencode 2.4.5",
-            "—",
-            "Apply…",
-            "Pull and apply…",
-            "Show diff…",
-            "Run doctor…",
-            "Open Map…",
-            "—",
-            "Checked 5 min ago",
-            "Check now",
-            "Quit",
-        ]
+        sections(&menu),
+        ["Checkout", "Update PRs", "Doctor · all 3 pass", "Machine"]
     );
+    assert!(matches!(menu[1], Entry::Separator));
+
+    let apply = row(&menu, "Apply…");
+    assert_eq!(apply.symbol, Some("apple.terminal"));
+    assert!(apply.bold);
+    assert_eq!(apply.shortcut, Some('a'));
+    assert_eq!(apply.action, Some(&terminal_action("apply")));
+    assert!(apply.enabled);
+    assert!(!has_row_starting(&menu, "Pull and apply…"));
+
+    let diff = row(&menu, "Show diff…");
+    assert_eq!(diff.symbol, Some("plus.forwardslash.minus"));
+    assert_eq!(diff.shortcut, Some('d'));
+    assert_eq!(diff.action, Some(&terminal_action("diff")));
+    assert!(diff.enabled);
+
+    for (label, value, symbol) in [
+        ("Not applied from HEAD", "none", "arrow.triangle.branch"),
+        ("Not applied from main", "none", "arrow.triangle.merge"),
+        ("Behind GitHub", "up to date", "icloud.and.arrow.down"),
+        ("Uncommitted", "0 files", "square.and.pencil"),
+        ("Disk free", "111 GiB", "internaldrive"),
+        ("/nix store", "21.5G", "cylinder"),
+        ("flake.lock", "3 days old", "clock"),
+    ] {
+        let found = row(&menu, label);
+        assert_eq!(found.value, Some(value), "{label}");
+        assert_eq!(found.symbol, Some(symbol), "{label}");
+        assert_eq!(found.action, Some(&Action::OpenMap), "{label}");
+        assert_eq!(found.tone, None, "{label}");
+        assert!(found.enabled, "{label}");
+        assert!(!found.bold, "{label}");
+    }
+
+    let none_open = row(&menu, "None open");
+    assert!(!none_open.enabled);
+    assert_eq!(none_open.action, None);
+
+    let agents = row(&menu, "Agents");
+    assert!(agents.enabled);
+    assert_eq!(agents.value, Some("3"));
+    assert_eq!(
+        agents.symbol,
+        Some("chevron.left.forwardslash.chevron.right")
+    );
+    assert_eq!(agents.action, None);
+    assert_eq!(agents.tone, None);
+    assert_eq!(
+        notes(agents.submenu).len(),
+        0,
+        "agent rows are rows, not notes"
+    );
+    let claude = row(agents.submenu, "claude");
+    assert_eq!(claude.value, Some("2.1.339 (Claude Code)"));
+    assert!(!claude.enabled);
+    assert_eq!(row(agents.submenu, "codex").value, Some("0.174.0"));
+    assert_eq!(row(agents.submenu, "opencode").value, Some("2.4.5"));
+
+    let run_doctor = row(&menu, "Run doctor…");
+    assert_eq!(run_doctor.symbol, Some("waveform.path.ecg"));
+    assert_eq!(run_doctor.action, Some(&terminal_action("doctor")));
+    assert!(run_doctor.enabled);
+
+    let map = row(&menu, "Open Map…");
+    assert_eq!(map.symbol, Some("map"));
+    assert_eq!(map.shortcut, Some('m'));
+    assert_eq!(map.action, Some(&Action::OpenMap));
+    assert!(map.enabled);
+
+    let checked = row(&menu, "Checked 5 min ago");
+    assert_eq!(checked.symbol, Some("arrow.triangle.2.circlepath"));
+    assert!(!checked.enabled);
+    assert_eq!(checked.action, None);
+
+    let check = row(&menu, "Check now");
+    assert_eq!(check.symbol, Some("arrow.triangle.2.circlepath"));
+    assert_eq!(check.shortcut, Some('r'));
+    assert_eq!(check.action, Some(&Action::CheckNow));
+
+    let quit = row(&menu, "Quit macbar");
+    assert_eq!(quit.symbol, Some("power"));
+    assert_eq!(quit.shortcut, Some('q'));
+    assert_eq!(quit.action, Some(&Action::Quit));
+
+    assert_fits_width(&menu);
 }
 
 #[test]
-fn commits_not_applied_and_a_passing_update_pr_are_something_to_do() {
+fn todo_menu_lists_commits_behind_prs_and_findings() {
     let signals = signals("todo");
     assert_eq!(
         signals.summary(),
         "Something to do: 1 doctor warning, 2 commits on HEAD not applied, checkout 1 commit behind GitHub, 4 commits on main not applied, 1 update PR passing"
     );
     let menu = menu::build(&signals, now());
-    let labels = labels(&menu);
-    assert_eq!(labels[0], "Something to do");
-    assert!(labels.contains(&"Not applied from HEAD: 2 commits".to_owned()));
-    assert!(labels.contains(&"Not applied from main: 4 commits".to_owned()));
-    assert!(labels.contains(&"Checkout behind GitHub: 1 commit".to_owned()));
-    let (pull, enabled) = action(&menu, "Pull and apply…");
-    assert_eq!(pull, &terminal_action("pull"));
-    assert!(
-        enabled,
-        "the checkout is behind, so Pull and apply… is offered"
+    assert_eq!(
+        header(&menu),
+        (
+            "Something to do",
+            "1 doctor warning · 2 commits on HEAD not applied · +3 more"
+        )
     );
-    let (_, enabled) = action(&menu::build(&signals_clear(), now()), "Pull and apply…");
-    assert!(!enabled, "a checkout level with GitHub has nothing to pull");
-    let (pr, enabled) = action(
-        &menu,
-        "#89 Update llm-agents and the pinned mise, hk… — passing",
+    assert_eq!(header_action(&menu), &Action::OpenMap);
+    let apply = row(&menu, "Apply 2 commits…");
+    assert_eq!(apply.symbol, Some("apple.terminal"));
+    assert!(apply.bold);
+    assert_eq!(apply.shortcut, Some('a'));
+    assert_eq!(apply.action, Some(&terminal_action("apply")));
+
+    let pull = row(&menu, "Pull and apply…");
+    assert_eq!(pull.symbol, Some("arrow.triangle.pull"));
+    assert_eq!(pull.action, Some(&terminal_action("pull")));
+    assert_eq!(pull.shortcut, None);
+    assert!(pull.enabled);
+
+    for (label, value) in [
+        ("Not applied from HEAD", "2 commits"),
+        ("Not applied from main", "4 commits"),
+        ("Behind GitHub", "1 commit"),
+        ("Uncommitted", "1 file"),
+    ] {
+        assert_eq!(row(&menu, label).value, Some(value), "{label}");
+    }
+
+    let forty_nine = row_starting(&menu, "#89 Update llm-agents");
+    assert!(forty_nine.label.ends_with('…'));
+    assert_eq!(forty_nine.value, Some("passing"));
+    assert_eq!(forty_nine.symbol, Some("arrow.triangle.pull"));
+    assert_eq!(
+        forty_nine.action,
+        Some(&Action::Open(
+            "https://github.com/ranokay/dotfiles/pull/89".to_owned()
+        ))
+    );
+    assert!(forty_nine.enabled);
+    let ninety = row_starting(&menu, "#90 Update flake inputs");
+    assert_eq!(ninety.label, "#90 Update flake inputs");
+    assert_eq!(ninety.value, Some("pending"));
+    assert_eq!(
+        ninety.action,
+        Some(&Action::Open(
+            "https://github.com/ranokay/dotfiles/pull/90".to_owned()
+        ))
+    );
+
+    assert_eq!(sections(&menu)[2], "Doctor · 2 ok, 1 warning");
+    let finding = row_starting(&menu, "generations: 34 system generations, budget 30");
+    assert_eq!(finding.tone, Some(Tone::Warn));
+    assert_eq!(finding.action, None);
+    assert!(finding.enabled);
+    assert_eq!(
+        notes(finding.submenu).join(" "),
+        "34 system generations, budget 30; run mac clean --generations"
+    );
+    let show = row(finding.submenu, "Show in Map…");
+    assert_eq!(show.symbol, Some("map"));
+    assert_eq!(show.action, Some(&Action::OpenMap));
+    assert!(matches!(
+        finding.submenu[finding.submenu.len() - 2],
+        Entry::Separator
+    ));
+    assert_fits_width(&menu);
+}
+
+#[test]
+fn problem_menu_counts_ok_warn_and_fail_and_wraps_details() {
+    let signals = signals("problem");
+    assert_eq!(signals.summary(), "Problem: 1 doctor failure");
+    let menu = menu::build(&signals, now());
+    assert_eq!(header(&menu), ("Problem", "1 doctor failure"));
+    assert_eq!(row(&menu, "Apply 2 commits…").shortcut, Some('a'));
+    assert!(!has_row_starting(&menu, "Pull and apply…"));
+    for (label, value) in [
+        ("Not applied from HEAD", "2 commits"),
+        ("Not applied from main", "none"),
+        ("Behind GitHub", "up to date"),
+        ("Uncommitted", "0 files"),
+        ("Disk free", "12 GiB"),
+    ] {
+        assert_eq!(row(&menu, label).value, Some(value), "{label}");
+    }
+    assert_eq!(sections(&menu)[2], "Doctor · 1 ok, 1 warning, 1 failure");
+
+    let daemon = row_starting(&menu, "nix-daemon:");
+    assert_eq!(daemon.label, "nix-daemon: the Nix daemon is not running");
+    assert_eq!(daemon.tone, Some(Tone::Bad));
+    assert_eq!(notes(daemon.submenu), ["the Nix daemon is not running"]);
+    assert_eq!(
+        row(daemon.submenu, "Show in Map…").action,
+        Some(&Action::OpenMap)
+    );
+
+    let taps = row_starting(&menu, "taps:");
+    assert!(taps.label.ends_with('…'));
+    assert_eq!(taps.label.chars().count(), WIDTH);
+    assert_eq!(taps.tone, Some(Tone::Warn));
+    let detail = notes(taps.submenu);
+    assert!(detail.len() >= 4, "the long detail wraps: {detail:?}");
+    let rejoined = detail.join(" ");
+    assert!(rejoined.starts_with("/opt/homebrew/Library/Taps links to"));
+    assert!(rejoined.ends_with("does not pin"));
+    assert_fits_width(&menu);
+}
+
+#[test]
+fn unknown_menu_keeps_cant_tell_rows_and_unknown_findings() {
+    let signals = signals("unknown");
+    assert_eq!(
+        signals.summary(),
+        "Can't tell: mac updates failed, 1 doctor check unknown"
+    );
+    let menu = menu::build(&signals, now());
+    assert_eq!(
+        header(&menu),
+        ("Can't tell", "mac updates failed · 1 doctor check unknown")
+    );
+    let apply = row(&menu, "Apply…");
+    assert_eq!(apply.symbol, Some("apple.terminal"));
+    assert!(apply.bold);
+    assert_eq!(apply.shortcut, Some('a'));
+    assert!(!has_row_starting(&menu, "Pull and apply…"));
+    for (label, value) in [
+        ("Not applied from HEAD", "unknown (no recorded commit)"),
+        ("Not applied from main", "unknown (mac updates failed)"),
+        ("Behind GitHub", "unknown (mac updates failed)"),
+        ("Uncommitted", "0 files"),
+    ] {
+        assert_eq!(row(&menu, label).value, Some(value), "{label}");
+    }
+
+    let updates = row(&menu, "Can't tell");
+    assert_eq!(updates.tone, Some(Tone::Unknown));
+    assert_eq!(updates.action, None);
+    assert!(updates.enabled);
+    assert_eq!(
+        notes(updates.submenu),
+        ["exit 2: mac updates: gh is not signed in"]
+    );
+
+    assert_eq!(sections(&menu)[2], "Doctor · 1 ok, 1 unknown");
+    let mas = row_starting(&menu, "mas:");
+    assert_eq!(
+        mas.label,
+        "mas: mas list failed: not signed in to the App Store"
+    );
+    assert_eq!(mas.tone, Some(Tone::Unknown));
+    assert_eq!(
+        notes(mas.submenu),
+        ["mas list failed: not signed in to the App Store"]
     );
     assert_eq!(
-        pr,
-        &Action::Open("https://github.com/ranokay/dotfiles/pull/89".to_owned())
+        row(mas.submenu, "Show in Map…").action,
+        Some(&Action::OpenMap)
     );
-    assert!(enabled);
-    action(&menu, "#90 Update flake inputs — pending");
+    assert!(row(&menu, "Run doctor…").enabled);
+    assert_fits_width(&menu);
 }
 
 #[test]
@@ -174,21 +483,29 @@ fn a_setting_waiting_for_a_login_says_to_log_out() {
         .expect("session row"),
     );
     assert_eq!(signals.summary(), "Something to do: log out to finish");
-    let labels = labels(&menu::build(&signals, now()));
-    let at = labels
-        .iter()
-        .position(|label| label == "warn session")
-        .expect("the session row");
+    let menu = menu::build(&signals, now());
+    assert_eq!(header(&menu).1, "log out to finish");
+    assert_eq!(sections(&menu)[2], "Doctor · 3 ok, 1 warning");
+    let session = row_starting(&menu, "session:");
+    assert_eq!(session.tone, Some(Tone::Warn));
     assert!(
-        labels[at + 1].starts_with("  log out and back in to finish:"),
+        notes(session.submenu)
+            .join(" ")
+            .starts_with("log out and back in to finish:"),
         "its detail follows: {:?}",
-        labels[at + 1]
+        notes(session.submenu)
     );
     rows_with_other_warning(&mut signals);
     assert_eq!(
         signals.summary(),
         "Something to do: log out to finish, 1 doctor warning"
     );
+    let menu = menu::build(&signals, now());
+    assert_eq!(header(&menu).1, "log out to finish · 1 doctor warning");
+    assert_eq!(sections(&menu)[2], "Doctor · 3 ok, 2 warnings");
+    let taps = row(&menu, "taps: drift");
+    assert_eq!(taps.tone, Some(Tone::Warn));
+    assert_eq!(notes(taps.submenu), ["drift"]);
 }
 
 fn rows_with_other_warning(signals: &mut Signals) {
@@ -199,28 +516,6 @@ fn rows_with_other_warning(signals: &mut Signals) {
         serde_json::from_str(r#"{ "id": "taps", "status": "warn", "detail": "drift" }"#)
             .expect("taps row"),
     );
-}
-
-#[test]
-fn a_doctor_failure_is_a_problem_and_low_disk_alone_is_not() {
-    let signals = signals("problem");
-    // 12 GiB free is doctor's call (its disk row), not macbar's.
-    assert_eq!(signals.summary(), "Problem: 1 doctor failure");
-    let labels = labels(&menu::build(&signals, now()));
-    assert_eq!(labels[0], "Problem");
-    let at = labels
-        .iter()
-        .position(|label| label == "Doctor: 2 findings")
-        .expect("findings header");
-    assert_eq!(
-        labels[at + 1..at + 4],
-        [
-            "fail nix-daemon",
-            "  the Nix daemon is not running",
-            "warn taps",
-        ]
-    );
-    assert!(labels.contains(&"Disk: 12 GiB free".to_owned()));
 }
 
 #[test]
@@ -258,28 +553,6 @@ fn a_terminal_action_names_its_command() {
 }
 
 #[test]
-fn a_failed_command_or_an_unknown_doctor_row_is_cant_tell() {
-    let signals = signals("unknown");
-    assert_eq!(
-        signals.summary(),
-        "Can't tell: mac updates failed, 1 doctor check unknown"
-    );
-    let labels = labels(&menu::build(&signals, now()));
-    assert_eq!(labels[0], "Can't tell");
-    let failed = labels
-        .iter()
-        .position(|label| label == "Update PRs: can't tell")
-        .expect("a can't tell line");
-    assert_eq!(
-        labels[failed + 1],
-        "  exit 2: mac updates: gh is not signed in"
-    );
-    assert!(labels.contains(&"Not applied from HEAD: unknown (no recorded commit)".to_owned()));
-    assert!(labels.contains(&"Not applied from main: unknown (mac updates failed)".to_owned()));
-    assert!(labels.contains(&"unknown mas".to_owned()));
-}
-
-#[test]
 fn before_the_first_reading_nothing_can_be_told() {
     let signals = Signals::default();
     assert_eq!(signals.light(), Light::CantTell);
@@ -287,9 +560,35 @@ fn before_the_first_reading_nothing_can_be_told() {
         signals.summary(),
         "Can't tell: status, doctor, updates not read yet"
     );
-    let labels = labels(&menu::build(&signals, now()));
-    assert!(labels.contains(&"Not checked yet".to_owned()));
-    assert!(labels.contains(&"Update PRs: not read yet".to_owned()));
+    let menu = menu::build(&signals, now());
+    assert_eq!(
+        header(&menu),
+        ("Can't tell", "status, doctor, updates not read yet")
+    );
+    for label in [
+        "Not applied from HEAD",
+        "Not applied from main",
+        "Behind GitHub",
+        "Uncommitted",
+    ] {
+        assert_eq!(row(&menu, label).value, Some("not read yet"), "{label}");
+    }
+    let not_read: Vec<RowRef> = rows(&menu)
+        .filter(|row| row.label == "Not read yet")
+        .collect();
+    assert_eq!(not_read.len(), 2, "Update PRs and Doctor");
+    for row in not_read {
+        assert!(!row.enabled);
+        assert_eq!(row.action, None);
+    }
+    assert_eq!(row(&menu, "Status").value, Some("not read yet"));
+    assert!(row(&menu, "Run doctor…").enabled);
+    assert!(!row(&menu, "Not checked yet").enabled);
+    assert_eq!(
+        sections(&menu),
+        ["Checkout", "Update PRs", "Doctor", "Machine"]
+    );
+    assert_fits_width(&menu);
 }
 
 #[test]
@@ -301,10 +600,14 @@ fn the_check_line_says_how_long_ago_or_that_a_check_runs() {
         (14 * 60 + 59, "Checked 14 min ago"),
     ] {
         signals.checked_at = Some(now() - Duration::from_secs(age));
-        assert!(labels(&menu::build(&signals, now())).contains(&line.to_owned()));
+        let menu = menu::build(&signals, now());
+        let checked = row(&menu, line);
+        assert!(!checked.enabled, "{line}");
+        assert_eq!(checked.action, None, "{line}");
     }
     signals.checking = true;
-    assert!(labels(&menu::build(&signals, now())).contains(&"Checking…".to_owned()));
+    let menu = menu::build(&signals, now());
+    assert!(!row(&menu, "Checking…").enabled);
 }
 
 #[test]
@@ -323,25 +626,11 @@ fn terminal_actions_open_warp_tab_configs_and_the_map_opens() {
     }
     assert_eq!(action(&menu, "Open Map…"), (&Action::OpenMap, true));
     assert_eq!(action(&menu, "Check now"), (&Action::CheckNow, true));
-    assert_eq!(action(&menu, "Quit"), (&Action::Quit, true));
+    assert_eq!(action(&menu, "Quit macbar"), (&Action::Quit, true));
 }
 
 #[test]
-fn a_picked_menu_id_names_its_action() {
-    for action in [
-        Action::Open("https://github.com/ranokay/dotfiles/pull/89".to_owned()),
-        terminal_action("apply"),
-        Action::OpenMap,
-        Action::CheckNow,
-        Action::Quit,
-    ] {
-        assert_eq!(Action::from_id(&action.id()), Some(action));
-    }
-    assert_eq!(Action::from_id("info.3"), None);
-}
-
-#[test]
-fn no_label_is_wider_than_the_menu_and_a_long_error_keeps_its_text() {
+fn a_long_error_is_cut_and_its_text_wraps_in_a_submenu() {
     let reason = "exit 2: error: expectations at /Users/ranokay/.config/mac/expected.json \
                   are incomplete; run mac apply https://github.com/ranokay/dotfiles/blob/main/docs/a-very-long-path-that-has-no-spaces-in-it.md";
     let mut signals = signals("todo");
@@ -350,33 +639,18 @@ fn no_label_is_wider_than_the_menu_and_a_long_error_keeps_its_text() {
         reason: reason.to_owned(),
     }));
     let menu = menu::build(&signals, now());
-    let labels = labels(&menu);
-    for label in &labels {
-        assert!(
-            label.trim_start().chars().count() <= WIDTH,
-            "{label} is wider than {WIDTH}"
-        );
-    }
-    let doctor = menu
-        .iter()
-        .find_map(|entry| match entry {
-            Entry::Submenu { label, entries } if label == "Doctor: can't tell" => Some(entries),
-            _ => None,
-        })
-        .expect("doctor's can't tell submenu");
-    let text: String = doctor
-        .iter()
-        .map(|entry| match entry {
-            Entry::Info(line) => line.clone(),
-            other => panic!("{other:?} in the reason"),
-        })
-        .collect();
+    assert_fits_width(&menu);
+    assert_eq!(sections(&menu)[2], "Doctor");
+    let doctor = row(&menu, "Can't tell");
+    assert_eq!(doctor.tone, Some(Tone::Unknown));
+    assert_eq!(doctor.action, None);
+    assert!(doctor.enabled);
+    let text: String = notes(doctor.submenu).concat();
     assert_eq!(text.replace(' ', ""), reason.replace(' ', ""));
-    let pr = labels
-        .iter()
-        .find(|label| label.starts_with("#89 "))
-        .expect("the update PR");
-    assert!(pr.ends_with("… — passing"), "{pr}");
+    let pr = row_starting(&menu, "#89 ");
+    assert!(pr.label.ends_with('…'), "{}", pr.label);
+    assert_eq!(pr.value, Some("passing"));
+    assert_eq!(pr.label.chars().count(), WIDTH);
 }
 
 #[test]
@@ -387,13 +661,111 @@ fn a_word_exactly_as_wide_as_the_menu_gets_a_line_of_its_own() {
         subcommand: Subcommand::Status,
         reason: format!("exit 2: {word} after"),
     }));
-    let labels = labels(&menu::build(&signals, now()));
-    let at = labels
-        .iter()
-        .position(|label| label == "Status: can't tell")
-        .expect("status's can't tell submenu");
+    let menu = menu::build(&signals, now());
+    assert_fits_width(&menu);
+    assert_eq!(row(&menu, "Status").value, Some("can't tell"));
+    let status = row(&menu, "Status");
+    assert_eq!(notes(status.submenu), ["exit 2:", &word, "after"]);
+}
+
+#[test]
+fn pull_and_apply_is_offered_only_while_the_checkout_is_behind() {
+    for scenario in ["clear", "todo", "problem", "unknown"] {
+        let menu = menu::build(&signals(scenario), now());
+        assert_eq!(
+            has_row_starting(&menu, "Pull and apply…"),
+            scenario == "todo",
+            "{scenario}"
+        );
+    }
+    let menu = menu::build(&signals_clear(), now());
+    assert!(!has_row_starting(&menu, "Pull and apply…"));
+}
+
+#[test]
+fn a_failing_update_pr_shows_failing() {
+    let mut signals = signals_clear();
+    signals.updates = Some(Ok(Updates {
+        prs: vec![UpdatePr {
+            number: 7,
+            title: "Fix the flaky test".to_owned(),
+            url: "https://github.com/ranokay/dotfiles/pull/7".to_owned(),
+            checks: Checks::Failing,
+        }],
+        commits_behind_main: Some(0),
+        checkout_behind_main: Some(0),
+    }));
+    let menu = menu::build(&signals, now());
+    let pr = row(&menu, "#7 Fix the flaky test");
+    assert_eq!(pr.value, Some("failing"));
+    assert_eq!(pr.symbol, Some("arrow.triangle.pull"));
     assert_eq!(
-        labels[at + 1..at + 4],
-        ["  exit 2:", format!("  {word}").as_str(), "  after"]
+        pr.action,
+        Some(&Action::Open(
+            "https://github.com/ranokay/dotfiles/pull/7".to_owned()
+        ))
     );
+    assert_fits_width(&menu);
+}
+
+#[test]
+fn the_header_opens_the_map() {
+    for (scenario, light) in [
+        ("clear", Light::AllClear),
+        ("todo", Light::SomethingToDo),
+        ("problem", Light::Problem),
+        ("unknown", Light::CantTell),
+    ] {
+        let menu = menu::build(&signals(scenario), now());
+        assert_eq!(header_action(&menu), &Action::OpenMap, "{scenario}");
+        assert_eq!(header_light(&menu), light, "{scenario}");
+    }
+}
+
+#[test]
+fn header_reasons_join_whole_and_long_ones_are_shortened() {
+    let first = "x".repeat(SUBTITLE_WIDTH + 10);
+    let summary = menu::subtitle(&[first.clone(), "second reason".to_owned()]);
+    assert_eq!(summary.chars().count(), SUBTITLE_WIDTH);
+    assert!(summary.contains('…'));
+    assert!(summary.ends_with(" · +1 more"));
+    let alone = menu::subtitle(std::slice::from_ref(&first));
+    assert_eq!(alone.chars().count(), SUBTITLE_WIDTH);
+    assert!(alone.ends_with('…'));
+    assert_eq!(
+        menu::subtitle(&["one".to_owned(), "two".to_owned()]),
+        "one · two"
+    );
+    assert_eq!(menu::subtitle(&[]), "Nothing needs attention");
+    let long = "y".repeat(SUBTITLE_WIDTH - 4);
+    let with_more = menu::subtitle(&[long, "next".to_owned()]);
+    assert_eq!(with_more.chars().count(), SUBTITLE_WIDTH);
+    assert!(with_more.ends_with(" · +1 more"));
+    assert!(with_more.contains('…'));
+    let three = menu::subtitle(&[
+        "one".to_owned(),
+        "two".to_owned(),
+        "three".to_owned(),
+        "four".to_owned(),
+    ]);
+    assert_eq!(three, "one · two · three · four");
+    let some_left = menu::subtitle(&[
+        "12345678901234567890".to_owned(),
+        "abcdefghijklmnopqrst".to_owned(),
+        "klmnopqrstuvwxyz0123".to_owned(),
+        "4567890abcdefghijklm".to_owned(),
+        "nopqrstuvwxyz12345678".to_owned(),
+    ]);
+    assert!(some_left.ends_with(" more"), "{some_left}");
+    assert!(some_left.chars().count() <= SUBTITLE_WIDTH, "{some_left}");
+    let typical = menu::subtitle(&[
+        "2 doctor warnings".to_owned(),
+        "23 commits on HEAD not applied".to_owned(),
+        "4 commits on main not applied".to_owned(),
+    ]);
+    assert_eq!(
+        typical,
+        "2 doctor warnings · 23 commits on HEAD not applied · +1 more"
+    );
+    assert!(typical.chars().count() <= SUBTITLE_WIDTH);
 }
