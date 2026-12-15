@@ -173,8 +173,7 @@ impl Window {
         let changed = self.page != page;
         self.page = page;
         if changed {
-            self.last_opened = None;
-            self.open_error = None;
+            self.clear_open_state();
             self.apply_page_size(tx);
             tx.center_window();
         }
@@ -183,8 +182,7 @@ impl Window {
     pub fn show_tab(&mut self, tab: SettingsTab, tx: &mut Tx) {
         let changed = self.settings_tab != tab;
         if changed {
-            self.last_opened = None;
-            self.open_error = None;
+            self.clear_open_state();
         }
         self.settings_tab = tab;
         if changed && self.page == Page::Settings {
@@ -239,10 +237,14 @@ impl Window {
     /// to the item it was opened for, so they go with the selection.
     pub fn select(&mut self, key: Option<String>) {
         if self.selected != key {
-            self.last_opened = None;
-            self.open_error = None;
+            self.clear_open_state();
         }
         self.selected = key;
+    }
+
+    fn clear_open_state(&mut self) {
+        self.last_opened = None;
+        self.open_error = None;
     }
 
     /// Shows a section's items, which ends a search.

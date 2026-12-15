@@ -97,6 +97,14 @@ fn the_contract_parses_into_every_field() {
 }
 
 #[test]
+fn quiet_hours_null_is_a_present_value() {
+    let mut value = valid();
+    value["notify"]["quiet_hours"] = Value::Null;
+    let settings = parse(&value).expect("null quiet hours");
+    assert_eq!(settings.notify.quiet_hours, None);
+}
+
+#[test]
 fn without_a_file_the_defaults_are_exact() {
     let settings = Settings::default();
     assert_eq!(settings.declared_in, relative("modules/home/macbar.nix"));
@@ -305,6 +313,15 @@ fn unknown_and_missing_fields_are_rejected() {
             v["checks"]["extra"] = json!(1);
         },
         "extra",
+    );
+    invalid(
+        |v| {
+            v["notify"]
+                .as_object_mut()
+                .expect("notify object")
+                .remove("quiet_hours");
+        },
+        "quiet_hours",
     );
     invalid(
         |v| {

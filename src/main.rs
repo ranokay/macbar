@@ -15,7 +15,7 @@ use macbar::notify::Notifier;
 use macbar::place;
 use macbar::report::{DoctorRow, Status, Updates};
 use macbar::schedule::{Due, Observation, Schedule};
-use macbar::settings::{ClickOpens, Editor, Launch, Settings};
+use macbar::settings::{ClickOpens, Editor, Launch, Notify, Settings};
 use macbar::signals::{Light, Signals};
 use macbar::status_item::StatusItem;
 use macbar::window::{self, Page, Window};
@@ -110,6 +110,7 @@ fn main() -> ExitCode {
         .on_quit_request_with_reason(window::quit_request);
     let signals: Shared<Signals> = Arc::default();
     let (sender, receiver) = mpsc::channel();
+    let action_notify = settings.notify;
     let on_action: Arc<dyn Fn(Action) + Send + Sync> = {
         let signals = Arc::clone(&signals);
         let app = handle.clone();
@@ -117,7 +118,7 @@ fn main() -> ExitCode {
         let mac = mac.clone();
         Arc::new(move |action: Action| match action {
             Action::Open(url) => open_background(OsString::from(url)),
-            Action::Terminal { command, launch } => start_terminal(command, launch),
+            Action::Terminal { command, launch } => start_terminal(command, launch, action_notify),
             Action::CheckNow => {
                 if sender.send(Message::CheckNow).is_err() {
                     eprintln!("macbar: the refresh thread has stopped");
@@ -544,7 +545,7 @@ fn wait_success(mut child: Child) -> io::Result<()> {
 /// Starts an action as declared: an `open` target goes to `/usr/bin/open`;
 /// a `run` argv is spawned directly, no shell, and outlives macbar. A failure
 /// still names the `mac` command to run by hand.
-fn start_terminal(command: String, launch: Launch) {
+fn start_terminal(command: String, launch: Launch, notify: Notify) {
     thread::spawn(move || {
         let result = match &launch {
             Launch::Open(target) => open_with_system(OsStr::new(target.as_str())),
@@ -552,6 +553,9 @@ fn start_terminal(command: String, launch: Launch) {
         };
         if let Err(error) = result {
             eprintln!("macbar: {command} could not start: {error}");
+            if notify.is_quiet(clock::local_time(SystemTime::now())) {
+                return;
+            }
             post(
                 "macbar-open",
                 "Could not start the command",

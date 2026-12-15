@@ -8,7 +8,6 @@ use super::Window;
 use crate::map::{Item, Section};
 use crate::place;
 use crate::report::Verdict;
-use crate::settings::EditorKind;
 
 pub(super) fn detail(window: &Window, k: &Kit) -> El {
     let c = &k.c;
@@ -123,12 +122,11 @@ pub(super) fn detail(window: &Window, k: &Kit) -> El {
         let editor = &window.settings.editor;
         let at_line = place::editor_args(&window.checkout, &item.origin, editor)
             .is_some_and(|open| open.at_line);
-        let label = match (editor.kind, at_line) {
-            (EditorKind::Vscode, true) => "Open in VS Code",
-            (EditorKind::Vscode, false) => "Open file in VS Code",
-            (EditorKind::Zed, true) => "Open in Zed",
-            (EditorKind::Zed, false) => "Open file in Zed",
-        };
+        let label = format!(
+            "{} {}",
+            if at_line { "Open in" } else { "Open file in" },
+            editor.kind.label()
+        );
         pane = pane.child(
             Button::new(label)
                 .variant(ButtonVariant::Outline)

@@ -37,11 +37,7 @@ impl Notifier {
         let mut notices = Vec::new();
         self.observe_doctor(signals, &mut notices);
         self.observe_updates(signals, &mut notices);
-        if self
-            .config
-            .quiet_hours
-            .is_some_and(|quiet| quiet.contains(at))
-        {
+        if self.config.is_quiet(at) {
             return Vec::new();
         }
         notices

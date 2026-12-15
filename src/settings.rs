@@ -109,6 +109,7 @@ impl NonEmpty {
         &self.0
     }
 
+    /// Builds a compile-time default; parsed values go through `TryFrom`.
     fn trusted(value: impl Into<String>) -> Self {
         Self(value.into())
     }
@@ -197,7 +198,24 @@ pub struct Notify {
     pub update_passing: bool,
     pub login_waiting: bool,
     pub click_opens: ClickOpens,
+    #[serde(deserialize_with = "present_quiet_hours")]
     pub quiet_hours: Option<QuietHours>,
+}
+
+/// `quiet_hours` is required even though its value may be null; a custom
+/// deserializer keeps serde from treating an omitted field as `None`.
+fn present_quiet_hours<'de, D>(deserializer: D) -> Result<Option<QuietHours>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<QuietHours>::deserialize(deserializer)
+}
+
+impl Notify {
+    /// Whether `at` falls inside the configured quiet hours.
+    pub fn is_quiet(self, at: TimeOfDay) -> bool {
+        self.quiet_hours.is_some_and(|quiet| quiet.contains(at))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
