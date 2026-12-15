@@ -119,13 +119,14 @@ pub(super) fn detail(window: &Window, k: &Kit) -> El {
         pane = pane.child(field("Declared in", &place));
     }
     if item.section != Section::Status {
-        let at_line = place::code_args(&window.checkout, &item.origin)
-            .is_some_and(|args| args.first().is_some_and(|arg| arg == "--goto"));
-        let label = if at_line {
-            "Open in VS Code"
-        } else {
-            "Open file in VS Code"
-        };
+        let editor = &window.settings.editor;
+        let at_line = place::editor_args(&window.checkout, &item.origin, editor)
+            .is_some_and(|open| open.at_line);
+        let label = format!(
+            "{} {}",
+            if at_line { "Open in" } else { "Open file in" },
+            editor.kind.label()
+        );
         pane = pane.child(
             Button::new(label)
                 .variant(ButtonVariant::Outline)

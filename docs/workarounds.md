@@ -89,3 +89,38 @@ When a reason goes away, delete the code and the entry in the same change.
 - **Remove when:** objc2-app-kit binds `preferredImageVisibility`.
 - **Check:** review
 - **Reviewed:** 2026-12-15
+
+## WA-007: build.rs reads Rune's revision from Cargo.lock
+
+- **Kind:** gap
+- **Upstream:** Cargo exposes only the crate's own metadata to a build
+  script, such as `CARGO_PKG_VERSION`, and has no environment variable for a
+  dependency's git revision
+  ([Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#inputs-to-the-build-script)).
+- **Here:** `build.rs` parses `Cargo.lock` with the `toml` crate and reads the
+  `rev=` from the `rune` package's git source, embedding it as `RUNE_REV` for
+  the About window.
+- **Remove when:** Cargo provides a dependency's source revision to build
+  scripts, or Rune exposes its own revision at compile time.
+- **Check:** review
+- **Reviewed:** 2026-12-15
+
+## WA-008: Rune's default enter/exit fade does not register the layer effects hook
+
+- **Kind:** defect
+- **Upstream:** Rune gives every element a default `Transition::opacity()` enter/exit
+  fade, applied in `runtime/commit/apply.rs` and `runtime/commit/apply/exits.rs` via
+  `unwrap_or_else(Transition::opacity)` without calling `register_layer_effects`.
+  Switching Settings tabs swaps the keyed `pane:<tab>` forms in
+  `src/window/settings.rs`, so both panes paint at opacity below 1 as `Kind::Layer`;
+  `prepare.rs` and [`encode.rs`](https://github.com/anomalyco/rune/blob/3047c48a0c1fbe74e7f9b3408f3f8304f4107b24/crates/rune-render/src/layers/encode.rs#L205)
+  debug-assert without `LAYER_EFFECTS_HOOK`, and release builds drop the layer plan.
+  The implicit default fade misses the registration that explicit builders such as
+  `El::transition` perform.
+- **Here:** `src/main.rs` calls `.prewarm_effects(PrewarmEffects::ISOLATION)`, whose
+  `register_for_effects` registers `LAYER_EFFECTS_HOOK`.
+- **Remove when:** Rune registers `LAYER_EFFECTS_HOOK` when it applies the implicit
+  default enter/exit fade on mount or unmount in `runtime/commit/apply.rs` and
+  `runtime/commit/apply/exits.rs`.
+- **Check:** review
+- **Reviewed:** 2026-12-15

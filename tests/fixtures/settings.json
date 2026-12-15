@@ -1,0 +1,21 @@
+{
+  "declared_in": "modules/home/macbar.nix",
+  "checks": { "mac_minutes": 15, "github_minutes": 30 },
+  "notify": {
+    "doctor_fails": true,
+    "doctor_warns": false,
+    "update_passing": true,
+    "login_waiting": true,
+    "click_opens": "map",
+    "quiet_hours": { "from": "22:00", "to": "08:00" }
+  },
+  "terminal": "Warp",
+  "actions": {
+    "apply": { "open": "warp://tab_config/mac_apply?new_window=true" },
+    "pull": { "open": "warp://tab_config/mac_pull?new_window=true" },
+    "diff": { "open": "warp://tab_config/mac_diff?new_window=true" },
+    "doctor": { "run": ["/Applications/Rex.app/Contents/MacOS/rex", "run", "--", "mac", "doctor"] }
+  },
+  "editor": { "kind": "vscode", "command": "/etc/profiles/per-user/ranokay/bin/code" },
+  "icon": "template"
+}

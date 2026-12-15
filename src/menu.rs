@@ -2,6 +2,7 @@ use std::time::SystemTime;
 
 use crate::mac::{Failure, Reading};
 use crate::report::{Checks, DoctorRow, Verdict};
+use crate::settings::{Launch, Settings};
 use crate::signals::{Light, Signals, VerdictCounts, count};
 
 /// The most characters any label holds. An `NSMenu` is as wide as its widest
@@ -89,33 +90,75 @@ pub enum Entry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Open(String),
+    /// A terminal action: the `mac` command it runs and how it starts.
+    Terminal {
+        command: String,
+        launch: Launch,
+    },
     OpenMap,
+    OpenSettings,
+    OpenAbout,
     CheckNow,
     Quit,
 }
 
-pub fn terminal_action(name: &str) -> Action {
-    Action::Open(format!("warp://tab_config/mac_{name}?new_window=true"))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionName {
+    Apply,
+    Pull,
+    Diff,
+    Doctor,
 }
 
-/// The `mac` command behind a terminal action's URL, so a failed open can say
-/// what to run by hand; `None` for any other URL. The `mac_pull` tab runs
-/// `mac apply --pull`.
-pub fn terminal_command(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("warp://tab_config/mac_")?;
-    match rest.split('?').next()? {
-        "" => None,
-        "pull" => Some("mac apply --pull".to_owned()),
-        name => Some(format!("mac {name}")),
+impl ActionName {
+    pub const ALL: [ActionName; 4] = [
+        ActionName::Apply,
+        ActionName::Pull,
+        ActionName::Diff,
+        ActionName::Doctor,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ActionName::Apply => "apply",
+            ActionName::Pull => "pull",
+            ActionName::Diff => "diff",
+            ActionName::Doctor => "doctor",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ActionName::Apply => "Apply runs",
+            ActionName::Pull => "Pull and apply runs",
+            ActionName::Diff => "Show diff runs",
+            ActionName::Doctor => "Doctor runs",
+        }
     }
 }
 
-pub fn build(signals: &Signals, now: SystemTime) -> Vec<Entry> {
+/// The `mac` command behind a terminal action, so a failed start can say what
+/// to run by hand. The pull action fast-forwards before applying.
+pub fn terminal_command(name: ActionName) -> String {
+    match name {
+        ActionName::Pull => "mac apply --pull".to_owned(),
+        other => format!("mac {}", other.id()),
+    }
+}
+
+pub fn terminal_action(settings: &Settings, name: ActionName) -> Action {
+    Action::Terminal {
+        command: terminal_command(name),
+        launch: settings.actions.get(name).clone(),
+    }
+}
+
+pub fn build(signals: &Signals, settings: &Settings, now: SystemTime) -> Vec<Entry> {
     let mut menu = vec![header(signals), Entry::Separator];
-    menu.extend(action_rows(signals));
+    menu.extend(action_rows(signals, settings));
     menu.extend(checkout(signals));
     menu.extend(update_prs(signals));
-    menu.extend(doctor(signals));
+    menu.extend(doctor(signals, settings));
     menu.extend(machine(signals));
     menu.extend([
         Entry::Row(Row::action("map", "Open Map…", Action::OpenMap, Some('m'))),
@@ -130,7 +173,18 @@ pub fn build(signals: &Signals, now: SystemTime) -> Vec<Entry> {
             Action::CheckNow,
             Some('r'),
         )),
-        Entry::Separator,
+        Entry::Row(Row::action(
+            "gearshape",
+            "Settings…",
+            Action::OpenSettings,
+            Some(','),
+        )),
+        Entry::Row(Row::action(
+            "info.circle",
+            "About macbar",
+            Action::OpenAbout,
+            None,
+        )),
         Entry::Row(Row::action("power", "Quit macbar", Action::Quit, Some('q'))),
     ]);
     menu.into_iter().map(fit).collect()
@@ -188,7 +242,7 @@ pub fn subtitle(reasons: &[String]) -> String {
     }
 }
 
-fn action_rows(signals: &Signals) -> Vec<Entry> {
+fn action_rows(signals: &Signals, settings: &Settings) -> Vec<Entry> {
     let apply = match &signals.status {
         Some(Ok(status)) => status
             .commits_behind_head
@@ -199,7 +253,7 @@ fn action_rows(signals: &Signals) -> Vec<Entry> {
     let mut apply_row = Row::action(
         "apple.terminal",
         apply.as_deref().unwrap_or("Apply…"),
-        terminal_action("apply"),
+        terminal_action(settings, ActionName::Apply),
         Some('a'),
     );
     apply_row.bold = true;
@@ -210,14 +264,14 @@ fn action_rows(signals: &Signals) -> Vec<Entry> {
         rows.push(Entry::Row(Row::action(
             "arrow.triangle.pull",
             "Pull and apply…",
-            terminal_action("pull"),
+            terminal_action(settings, ActionName::Pull),
             None,
         )));
     }
     rows.push(Entry::Row(Row::action(
         "plus.forwardslash.minus",
         "Show diff…",
-        terminal_action("diff"),
+        terminal_action(settings, ActionName::Diff),
         Some('d'),
     )));
     rows
@@ -325,7 +379,7 @@ fn update_prs(signals: &Signals) -> Vec<Entry> {
     entries
 }
 
-fn doctor(signals: &Signals) -> Vec<Entry> {
+fn doctor(signals: &Signals, settings: &Settings) -> Vec<Entry> {
     let (title, status_entries) = match &signals.doctor {
         None => (
             "Doctor".to_owned(),
@@ -348,7 +402,7 @@ fn doctor(signals: &Signals) -> Vec<Entry> {
     entries.push(Entry::Row(Row::action(
         "waveform.path.ecg",
         "Run doctor…",
-        terminal_action("doctor"),
+        terminal_action(settings, ActionName::Doctor),
         None,
     )));
     entries

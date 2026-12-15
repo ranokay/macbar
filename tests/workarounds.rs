@@ -13,6 +13,7 @@ const CODE: &[&str] = &[
     "scripts",
     "bundle",
     "examples",
+    "build.rs",
     "Cargo.toml",
     "hk.pkl",
     "mise.toml",

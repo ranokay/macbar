@@ -1,6 +1,6 @@
 # Menu signals
 
-Clicking the item opens a native menu that lists, top to bottom: a two-line header with the state and its headline, Apply, Pull and apply (only while the checkout is behind) and Show diff, the Checkout section (commits not applied from HEAD and from main, Behind GitHub, Uncommitted), the Update PRs section with each PR's checks, the Doctor section with findings whose details wrap in submenus, the Machine section (disk, `/nix`, `flake.lock` age, Agents with versions in a submenu), Open Map, the checked line, Check now and Quit macbar.
+Clicking the item opens a native menu that lists, top to bottom: a two-line header with the state and its headline, Apply, Pull and apply (only while the checkout is behind) and Show diff, the Checkout section (commits not applied from HEAD and from main, Behind GitHub, Uncommitted), the Update PRs section with each PR's checks, the Doctor section with findings whose details wrap in submenus, the Machine section (disk, `/nix`, `flake.lock` age, Agents with versions in a submenu), Open Map, the checked line, Check now, Settings… (⌘,), About macbar and Quit macbar.
 
 ## Sub-features
 

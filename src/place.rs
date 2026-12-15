@@ -1,12 +1,13 @@
 //! Where an item is declared: finding its name in a doctor row's detail or in
-//! the declaring file, and the `code` arguments that open that file at the line.
+//! the declaring file, and the editor arguments that open that file at the line.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::inventory::{Inventory, Origin};
+use crate::settings::{Editor, EditorKind};
 
 /// Whether `text` holds `needle` as a whole name: no name character touches a
 /// side of it that is itself a name character, so `zed` is not found in
@@ -60,18 +61,40 @@ pub fn resolve_lines(inventory: &mut Inventory, checkout: &Path) {
     }
 }
 
-/// The arguments to VS Code's `code` that open the declaring file, at its line
-/// when one is known: `--goto FILE:LINE`, or just `FILE`. `--goto` reads a
-/// colon as the start of a line number, so a path holding one opens without.
-pub fn code_args(checkout: &Path, origin: &Origin) -> Option<Vec<OsString>> {
-    let path = checkout.join(origin.file.as_deref()?).into_os_string();
-    let line = origin
-        .line
-        .filter(|_| !path.as_encoded_bytes().contains(&b':'));
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorArgs {
+    pub args: Vec<OsString>,
+    /// Whether the target carries a line suffix the editor reads as one.
+    pub at_line: bool,
+}
+
+/// The arguments after the editor's command that open the declaring file, at
+/// its line when one is known: `--goto FILE:LINE` for VS Code (`FILE` alone
+/// without a line) and `FILE:LINE` for Zed. A path holding a colon opens
+/// without a line, since the editor would read it as a line number.
+pub fn editor_args(checkout: &Path, origin: &Origin, editor: &Editor) -> Option<EditorArgs> {
+    let file = origin.file.as_deref()?;
+    Some(file_args(checkout.join(file), origin.line, editor))
+}
+
+/// [`editor_args`] for a path that is already resolved, such as the settings
+/// file "Edit…" opens.
+pub fn file_args(path: PathBuf, line: Option<u64>, editor: &Editor) -> EditorArgs {
+    let (target, at_line) = with_line(path.into_os_string(), line);
+    let args = if editor.kind == EditorKind::Vscode && at_line {
+        vec![OsString::from("--goto"), target]
+    } else {
+        vec![target]
+    };
+    EditorArgs { args, at_line }
+}
+
+fn with_line(path: OsString, line: Option<u64>) -> (OsString, bool) {
+    let line = line.filter(|_| !path.as_encoded_bytes().contains(&b':'));
     let Some(line) = line else {
-        return Some(vec![path]);
+        return (path, false);
     };
     let mut target = path;
     target.push(format!(":{line}"));
-    Some(vec![OsString::from("--goto"), target])
+    (target, true)
 }

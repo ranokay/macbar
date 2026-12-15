@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use macbar::inventory::{Inventory, Origin};
 use macbar::map::{self, Item, Section};
 use macbar::place;
+use macbar::place::EditorArgs;
 use macbar::report::{DoctorRow, Status, Verdict};
+use macbar::settings::{Editor, EditorCommand, EditorKind, Settings};
 use macbar::window::{self, Window};
 use rune::{Env, Runtime};
 
@@ -306,35 +308,72 @@ fn lines_are_resolved_from_the_checkout() {
 }
 
 #[test]
-fn code_opens_the_file_at_its_line_when_one_is_known() {
+fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
     let origin = |file: Option<&str>, line| Origin {
         file: file.map(str::to_owned),
         line,
         via: None,
     };
     let checkout = Path::new("/Users/me/my dotfiles");
+    let code = Settings::default().editor;
     assert_eq!(
-        place::code_args(
+        place::editor_args(
             checkout,
-            &origin(Some("modules/darwin/homebrew.nix"), Some(105))
+            &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
+            &code
         ),
-        Some(vec![
-            OsString::from("--goto"),
-            OsString::from("/Users/me/my dotfiles/modules/darwin/homebrew.nix:105")
-        ])
+        Some(EditorArgs {
+            args: vec![
+                OsString::from("--goto"),
+                OsString::from("/Users/me/my dotfiles/modules/darwin/homebrew.nix:105")
+            ],
+            at_line: true,
+        })
     );
     assert_eq!(
-        place::code_args(checkout, &origin(Some("flake.nix"), None)),
-        Some(vec![OsString::from("/Users/me/my dotfiles/flake.nix")])
+        place::editor_args(checkout, &origin(Some("flake.nix"), None), &code),
+        Some(EditorArgs {
+            args: vec![OsString::from("/Users/me/my dotfiles/flake.nix")],
+            at_line: false,
+        })
     );
     assert_eq!(
-        place::code_args(
+        place::editor_args(
             Path::new("/Users/me/work:12"),
-            &origin(Some("flake.nix"), Some(3))
+            &origin(Some("flake.nix"), Some(3)),
+            &code
         ),
-        Some(vec![OsString::from("/Users/me/work:12/flake.nix")])
+        Some(EditorArgs {
+            args: vec![OsString::from("/Users/me/work:12/flake.nix")],
+            at_line: false,
+        })
     );
-    assert_eq!(place::code_args(checkout, &origin(None, None)), None);
+    assert_eq!(
+        place::editor_args(checkout, &origin(None, None), &code),
+        None
+    );
+
+    let zed = Editor {
+        kind: EditorKind::Zed,
+        command: EditorCommand::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
+            .expect("absolute command"),
+    };
+    assert_eq!(
+        place::editor_args(
+            checkout,
+            &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
+            &zed
+        ),
+        Some(EditorArgs {
+            args: vec![OsString::from(
+                "/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
+            )],
+            at_line: true,
+        })
+    );
+    let open = place::file_args(PathBuf::from("/tmp/macbar.nix"), None, &zed);
+    assert_eq!(open.args, vec![OsString::from("/tmp/macbar.nix")]);
+    assert!(!open.at_line);
 }
 
 fn press(rt: &mut Runtime<Window>, key: &str) {
@@ -345,7 +384,11 @@ fn press(rt: &mut Runtime<Window>, key: &str) {
 }
 
 fn opened() -> Window {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| Ok(()));
+    let mut state = Window::new(
+        PathBuf::from("/Users/me/dotfiles"),
+        Settings::default(),
+        |_, _, _| Ok(()),
+    );
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
     state
@@ -393,9 +436,11 @@ fn picking_a_section_ends_a_search() {
 
 #[test]
 fn a_missing_code_is_shown_under_the_button() {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| {
-        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
-    });
+    let mut state = Window::new(
+        PathBuf::from("/Users/me/dotfiles"),
+        Settings::default(),
+        |_, _, _| Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+    );
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
     state.show_section(Section::Apps);
@@ -425,8 +470,12 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
     let args = rt.state.last_opened.clone().expect("code ran");
     // As the thread waiting on `code` reports a non-zero exit.
     let failed = args.clone();
-    assert!(rt.update_if(move |window, _| {
-        window.open_failed(&failed, "VS Code's code failed: exit status: 1".to_owned())
+    assert!(rt.update_if(move |window, tx| {
+        window.open_failed(
+            &failed,
+            "VS Code's code failed: exit status: 1".to_owned(),
+            tx,
+        )
     }));
     rt.frame(0.1);
     assert!(rt.find("open-error").is_some(), "a late failure shows");
@@ -434,7 +483,7 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
     assert_eq!(rt.state.open_error, None, "another item starts clean");
     assert!(rt.find("open-error").is_none());
     assert!(
-        !rt.update_if(move |window, _| window.open_failed(&args, "late".to_owned())),
+        !rt.update_if(move |window, tx| window.open_failed(&args, "late".to_owned(), tx)),
         "a failure for an item no longer selected is dropped"
     );
     assert_eq!(rt.state.open_error, None);
@@ -459,7 +508,11 @@ fn source_badges_show_only_where_the_items_have_sources() {
 
 #[test]
 fn a_section_not_read_yet_has_no_count() {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| Ok(()));
+    let mut state = Window::new(
+        PathBuf::from("/Users/me/dotfiles"),
+        Settings::default(),
+        |_, _, _| Ok(()),
+    );
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     let mut rt = Runtime::new(state, window::view, window::SIZE, Env::new(false, 1.0));
     rt.frame(0.0);

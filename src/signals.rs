@@ -4,6 +4,8 @@ use std::time::SystemTime;
 use crate::mac::{Failure, Reading};
 use crate::report::{Checks, DoctorRow, Status, Updates, Verdict};
 
+pub const SESSION: &str = "session";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Light {
     Problem,
@@ -117,6 +119,11 @@ impl Signals {
         self.rows(Verdict::Fail)
     }
 
+    /// The doctor rows that warn: drift or clutter.
+    pub fn warning(&self) -> BTreeSet<String> {
+        self.rows(Verdict::Warn)
+    }
+
     fn rows(&self, verdict: Verdict) -> BTreeSet<String> {
         self.findings()
             .iter()
@@ -143,7 +150,7 @@ impl Signals {
         let session_warning = self
             .findings()
             .iter()
-            .any(|row| row.status == Verdict::Warn && row.id == "session");
+            .any(|row| row.status == Verdict::Warn && row.id == SESSION);
         if session_warning {
             reasons.push("log out to finish".to_owned());
         }
@@ -217,11 +224,4 @@ impl Signals {
 
 pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
-}
-
-/// The rows failing now that were not failing at the last reading, in name
-/// order: each new breakage notifies once, and a row that recovers and fails
-/// again notifies again.
-pub fn newly_failing(before: &BTreeSet<String>, now: &BTreeSet<String>) -> Vec<String> {
-    now.difference(before).cloned().collect()
 }

@@ -5,7 +5,7 @@ description: Verify macbar, the menu bar item and Map window for one Mac's nix-d
 
 # verify-macbar
 
-macbar has two surfaces: a status item in the macOS menu bar whose native menu macOS draws, and the Map window that Rune draws. The Map is proven headless (see Map below). Rune does not draw the menu, so its contents are proven two ways: `cargo test` builds the menu model from `tests/fixtures/`, and this skill opens the real menu and captures it. Everything goes through `mise run verify:macbar -- <command>`, which prints one JSON object on stdout.
+macbar has a status item in the macOS menu bar whose native menu macOS draws, and Rune windows: the Map, Settings and About. The windows are proven headless (see Map and Windows below). Rune does not draw the menu, so its contents are proven two ways: `cargo test` builds the menu model from `tests/fixtures/`, and this skill opens the real menu and captures it. Everything goes through `mise run verify:macbar -- <command>`, which prints one JSON object on stdout.
 
 The menu bar is on the user's real desktop. Drive only the macbar this skill started: its state lives in `~/Library/Caches/macbar-verify/` (override with `MACBAR_VERIFY_STATE`), and it finds its own item by the position macbar logs (`macbar: menu bar item at X,Y size WxH`, physical pixels from the top left, the space of cua-driver's full-size desktop capture).
 
@@ -15,9 +15,10 @@ The menu bar is on the user's real desktop. Drive only the macbar this skill sta
 mise run verify:macbar -- launch --scenario todo            # debug build, fixture answers
 mise run verify:macbar -- launch --scenario problem --bundle # Macbar.app, for the notification
 mise run verify:macbar -- launch --scenario live             # the real `mac` and ~/dotfiles
+mise run verify:macbar -- launch --scenario todo --settings FILE # pass a settings file
 ```
 
-Scenarios `clear`, `todo`, `problem`, `unknown` and `map` answer `mac status|doctor|updates|inventory --json` from `tests/fixtures/<scenario>/` through `scripts/fake-mac` (a scenario without an inventory answers with `map`'s); `live` runs the real `mac` with `~/dotfiles` as the checkout (`mac doctor` and `mac updates` take seconds to minutes). Launch is ready when it prints the doctor JSON: macbar has read every signal and logged its position. A second launch refuses while the first runs.
+Scenarios `clear`, `todo`, `problem`, `unknown` and `map` answer `mac status|doctor|updates|inventory --json` from `tests/fixtures/<scenario>/` through `scripts/fake-mac` (a scenario without an inventory answers with `map`'s); `live` runs the real `mac` with `~/dotfiles` as the checkout (`mac doctor` and `mac updates` take seconds to minutes). `--settings FILE` passes a settings file (see `docs/settings.md`); without it macbar uses its defaults. Launch is ready when it prints the doctor JSON: macbar has read every signal and logged its position. A second launch refuses while the first runs.
 
 ## Doctor
 
@@ -48,9 +49,18 @@ mise run verify:macbar -- map --out DIR --scene settings --theme dark
 
 Renders the Map window headless from `tests/fixtures/map/` through `examples/map.rs` and Rune's `--snap`, one PNG per scene and theme (`map-<scene>-<theme>.png`). Nothing opens on the desktop, so a render never shows the user's windows. The scenes and what each proves are in [references/features/map.md](references/features/map.md).
 
+## Windows
+
+```sh
+mise run verify:macbar -- windows --out DIR
+mise run verify:macbar -- windows --out DIR --scene settings-actions --theme dark
+```
+
+Renders the Settings tabs (`settings-general`, `settings-notifications`, `settings-actions`) and `about` headless from `tests/fixtures/settings.json` (or `--settings PATH`) and the map status fixture through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`). Each scene renders at its own page size: Settings at `560x316` (General), `560x300` (Notifications) and `560x380` (Actions); About at `360x356`. The scenes are in [references/features/windows.md](references/features/windows.md).
+
 ## Evidence
 
-The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu or the menu bar only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
+The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark; a Settings or About change is the `windows` renders, light and dark. A coloured icon is captured from a `launch --settings` file whose `icon` is `"colour"`. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu or the menu bar only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
 
 ## Cleanup
 
@@ -63,6 +73,6 @@ mise run verify:macbar -- stop
 
 ## Helpers
 
-- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else, except that only a real `map` run checks scene names, since listing them needs a build.
+- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else, except that only a real `map` or `windows` run checks scene names, since listing them needs a build.
 - `scripts/menu-image.swift find IMAGE LABEL | trim IMAGE OUT` finds a row's text in a capture and cuts a capture to its opaque pixels. It runs with `swift`, from the Xcode command line tools that cargo already links with; its first Vision call in a session takes about 30 seconds.
 - `scripts/fake-mac <status|doctor|updates|inventory> --json` answers from `$MACBAR_SCENARIO`, with the exit code in `<subcommand>.exit` and stderr in `<subcommand>.stderr`. To try a new state, add a scenario directory under `tests/fixtures/` and a test in `tests/menu.rs` for it.

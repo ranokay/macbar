@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use macbar::inventory::Inventory;
 use macbar::map::Section;
 use macbar::report::{DoctorRow, Status};
+use macbar::settings::Settings;
 use macbar::window::{self, Window};
 use rune::{AppSpec, TextEdit};
 
@@ -17,7 +18,11 @@ const DOCTOR: &str = include_str!("../tests/fixtures/map/doctor.json");
 const DOCTOR_EXTRA: &str = include_str!("../tests/fixtures/map/doctor-extra.json");
 
 fn init() -> Window {
-    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), |_, _| Ok(()));
+    let mut state = Window::new(
+        PathBuf::from("/Users/me/dotfiles"),
+        Settings::default(),
+        |_, _, _| Ok(()),
+    );
     let status: Status = serde_json::from_str(STATUS).expect("status fixture");
     let doctor: Vec<DoctorRow> = serde_json::from_str(DOCTOR).expect("doctor fixture");
     let inventory: Inventory = serde_json::from_str(INVENTORY).expect("inventory fixture");
@@ -71,7 +76,7 @@ const SCENES: &[Scene] = &[
     }),
     // Before `mac` answers: no inventory, status or doctor reading yet.
     ("loading", |s| {
-        *s = Window::new(s.checkout.clone(), |_, _| Ok(()));
+        *s = Window::new(s.checkout.clone(), s.settings.clone(), |_, _, _| Ok(()));
         s.show_section(Section::Apps);
     }),
 ];

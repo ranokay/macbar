@@ -1,6 +1,6 @@
 [package]
 name = "macbar"
-version = "0.4.2"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 description = "A menu bar status item and map for one Mac's nix-darwin configuration"
@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 dispatch2 = "0.3"
+jiff = "1"
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
@@ -55,6 +56,11 @@ rune-notify = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe
 rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_path_to_error = "0.1"
+
+[build-dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 
 # Cargo does not inherit a git dependency's patches, so Rune's list is copied
 # here at the same rev (WA-001). Move every line together with the rune pin.
