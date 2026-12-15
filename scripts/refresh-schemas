@@ -39,7 +39,11 @@ if [[ -e $root/tests/schemas ]]; then
 		fail "cannot set tests/schemas aside"
 fi
 if ! mv "$root/tests/schemas.new" "$root/tests/schemas"; then
-	[[ -e $root/tests/schemas.old ]] && mv "$root/tests/schemas.old" "$root/tests/schemas"
-	fail "cannot move tests/schemas.new into place"
+	if [[ -e $root/tests/schemas.old ]]; then
+		mv "$root/tests/schemas.old" "$root/tests/schemas" ||
+			fail "cannot move tests/schemas.new into place, nor restore tests/schemas from tests/schemas.old"
+	fi
+	fail "cannot move tests/schemas.new into place; tests/schemas is unchanged"
 fi
-rm -rf "$root/tests/schemas.old"
+rm -rf "$root/tests/schemas.old" ||
+	fail "tests/schemas is refreshed, but cannot remove tests/schemas.old"
