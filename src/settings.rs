@@ -11,6 +11,7 @@ use serde::Deserialize;
 use crate::menu::ActionName;
 
 mod defaults;
+mod labels;
 
 pub const DEFAULT_DECLARED_IN: &str = "modules/home/macbar.nix";
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

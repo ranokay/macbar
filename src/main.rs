@@ -96,7 +96,9 @@ fn main() -> ExitCode {
         .args(Vec::<String>::new())
         .windowless()
         .accessory()
-        // Rune isolates hover/focus layers in the Settings and About windows.
+        // WA-008: Rune's implicit default enter/exit fade paints the swapped Settings
+        // panes as layers without registering LAYER_EFFECTS_HOOK. Prewarming ISOLATION
+        // registers the hook; without it switching tabs panics in debug builds.
         .prewarm_effects(PrewarmEffects::ISOLATION)
         // The traffic lights sit centred on the toolbar inside the framed pane.
         .chrome(Chrome {
