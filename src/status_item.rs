@@ -42,6 +42,8 @@ thread_local! {
 struct TargetIvars {
     signals: SharedSignals,
     on_action: Arc<dyn Fn(Action) + Send + Sync>,
+    /// The actions of the items last built; each item's tag indexes this list.
+    actions: RefCell<Vec<Action>>,
 }
 
 define_class!(
@@ -58,41 +60,43 @@ define_class!(
     unsafe impl NSMenuDelegate for MenuTarget {
         #[unsafe(method(menuNeedsUpdate:))]
         fn menu_needs_update(&self, menu: &NSMenu) {
-            let Some(mtm) = MainThreadMarker::new() else {
-                return;
-            };
-            let signals = self
-                .ivars()
-                .signals
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone();
-            let entries = menu::build(&signals, SystemTime::now());
-            menu.removeAllItems();
-            let target: &AnyObject = self;
-            append_items(mtm, menu, &entries, target);
+            if let Some(mtm) = MainThreadMarker::new() {
+                self.rebuild(mtm, menu);
+            }
         }
     }
 
     impl MenuTarget {
         #[unsafe(method(macbarPick:))]
         fn pick(&self, sender: &NSMenuItem) {
-            let Some(id) = sender
-                .representedObject()
-                .and_then(|object| object.downcast::<NSString>().ok())
-            else {
-                eprintln!("macbar: the menu item has no action id");
-                return;
-            };
-            let Some(action) = Action::from_id(&id.to_string()) else {
-                eprintln!("macbar: no action for menu item {id}");
-                return;
-            };
-            let on_action = Arc::clone(&self.ivars().on_action);
-            on_action(action);
+            let tag = sender.tag();
+            let action = usize::try_from(tag)
+                .ok()
+                .and_then(|index| self.ivars().actions.borrow().get(index).cloned());
+            match action {
+                Some(action) => (self.ivars().on_action)(action),
+                None => eprintln!("macbar: no action for menu item {tag}"),
+            }
         }
     }
 );
+
+impl MenuTarget {
+    /// Replaces the menu's items with ones built from the shared signals. AppKit
+    /// redraws an open menu, so a reading that lands while it is open shows at once.
+    fn rebuild(&self, mtm: MainThreadMarker, menu: &NSMenu) {
+        let signals = self
+            .ivars()
+            .signals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let entries = menu::build(&signals, SystemTime::now());
+        self.ivars().actions.borrow_mut().clear();
+        menu.removeAllItems();
+        append_items(mtm, menu, &entries, self);
+    }
+}
 
 struct Native {
     bar: Retained<NSStatusBar>,
@@ -101,7 +105,7 @@ struct Native {
     menu: Retained<NSMenu>,
     // AppKit holds menu delegates weakly and item targets unretained:
     // https://developer.apple.com/documentation/appkit/nsmenu/delegate
-    _target: Retained<MenuTarget>,
+    target: Retained<MenuTarget>,
 }
 
 impl Drop for Native {
@@ -140,7 +144,11 @@ impl StatusItem {
         // SAFETY: main-thread NSObject initialization immediately after set_ivars.
         let target: Retained<MenuTarget> = unsafe {
             msg_send![
-                super(mtm.alloc().set_ivars(TargetIvars { signals, on_action })),
+                super(mtm.alloc().set_ivars(TargetIvars {
+                    signals,
+                    on_action,
+                    actions: RefCell::default(),
+                })),
                 init
             ]
         };
@@ -155,7 +163,7 @@ impl StatusItem {
                 item,
                 button,
                 menu,
-                _target: target,
+                target,
             });
         });
         Ok(Self)
@@ -178,6 +186,17 @@ impl StatusItem {
                     eprintln!("macbar: the icon could not change: {err}");
                 }
                 log_position(native);
+            });
+        });
+    }
+
+    /// Rebuilds the menu, so one that is open when a reading lands shows it.
+    pub fn refresh_menu(&self) {
+        run_on_main(|| {
+            with_item(|native| {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    native.target.rebuild(mtm, &native.menu);
+                }
             });
         });
     }
@@ -328,6 +347,13 @@ fn bitmap_rep(rgba: &[u8]) -> Result<Retained<NSBitmapImageRep>, String> {
     if data.is_null() || stride < row_bytes as isize {
         return Err("the menu bar icon bitmap has no pixels".to_owned());
     }
+    if rgba.len() != row_bytes * icon::SIZE as usize {
+        return Err(format!(
+            "the menu bar icon has {} bytes, not {}",
+            rgba.len(),
+            row_bytes * icon::SIZE as usize
+        ));
+    }
     for (y, row) in rgba.chunks_exact(row_bytes).enumerate() {
         // SAFETY: `rep` owns `icon::SIZE` rows of at least `stride` bytes starting at `data`.
         let dst =
@@ -343,7 +369,7 @@ fn bitmap_rep(rgba: &[u8]) -> Result<Retained<NSBitmapImageRep>, String> {
     Ok(rep)
 }
 
-fn append_items(mtm: MainThreadMarker, menu: &NSMenu, entries: &[Entry], target: &AnyObject) {
+fn append_items(mtm: MainThreadMarker, menu: &NSMenu, entries: &[Entry], target: &MenuTarget) {
     for entry in entries {
         let item = match entry {
             Entry::Header {
@@ -369,7 +395,7 @@ fn header_item(
     subtitle: &str,
     action: &Action,
     light: Light,
-    target: &AnyObject,
+    target: &MenuTarget,
 ) -> Retained<NSMenuItem> {
     let item = blank_item(mtm);
     item.setAttributedTitle(Some(&bold_title(title)));
@@ -386,7 +412,7 @@ fn header_item(
     item
 }
 
-fn row_item(mtm: MainThreadMarker, target: &AnyObject, row: &Row) -> Retained<NSMenuItem> {
+fn row_item(mtm: MainThreadMarker, target: &MenuTarget, row: &Row) -> Retained<NSMenuItem> {
     let item = blank_item(mtm);
     if row.bold {
         item.setAttributedTitle(Some(&bold_title(&row.label)));
@@ -420,17 +446,17 @@ fn row_item(mtm: MainThreadMarker, target: &AnyObject, row: &Row) -> Retained<NS
     item
 }
 
-fn set_action(item: &NSMenuItem, target: &AnyObject, action: &Action) {
-    // SAFETY: `target` implements the `macbarPick:` action.
+fn set_action(item: &NSMenuItem, target: &MenuTarget, action: &Action) {
+    let mut actions = target.ivars().actions.borrow_mut();
+    item.setTag(actions.len() as isize);
+    actions.push(action.clone());
+    let object: &AnyObject = target;
+    // SAFETY: `target` implements `macbarPick:`, and `Native` retains it for as long as the
+    // status item and its menu exist, so the unretained target never dangles.
     unsafe {
         item.setAction(Some(sel!(macbarPick:)));
-        item.setTarget(Some(target));
+        item.setTarget(Some(object));
     }
-    let id = action.id();
-    let ns_id = NSString::from_str(&id);
-    let id_object: &AnyObject = &ns_id;
-    // SAFETY: the represented object is a live NSString holding the action id.
-    unsafe { item.setRepresentedObject(Some(id_object)) };
 }
 
 fn note_item(mtm: MainThreadMarker, text: &str) -> Retained<NSMenuItem> {
@@ -548,11 +574,9 @@ const IMAGE_VISIBILITY_VISIBLE: isize = 1;
 
 fn show_image(item: &NSMenuItem) {
     let set_visibility = sel!(setPreferredImageVisibility:);
-    // SAFETY: objc2-app-kit 0.3.2 does not bind this macOS 27 selector, the respondsToSelector
-    // check guards older systems and the argument is NSMenuItemImageVisibility (NSInteger).
-    let supports_visibility: bool = unsafe { msg_send![item, respondsToSelector: set_visibility] };
-    if supports_visibility {
-        // SAFETY: the item responds to setPreferredImageVisibility: and takes NSInteger 1.
+    if item.respondsToSelector(set_visibility) {
+        // SAFETY: objc2-app-kit 0.3.2 does not bind this macOS 27 setter; the item responds to
+        // it, and it takes NSMenuItemImageVisibility, an NSInteger enum whose Visible is 1.
         unsafe {
             let _: () = msg_send![item, setPreferredImageVisibility: IMAGE_VISIBILITY_VISIBLE];
         }

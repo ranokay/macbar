@@ -638,20 +638,6 @@ fn terminal_actions_open_warp_tab_configs_and_the_map_opens() {
 }
 
 #[test]
-fn a_picked_menu_id_names_its_action() {
-    for action in [
-        Action::Open("https://github.com/ranokay/dotfiles/pull/89".to_owned()),
-        terminal_action("apply"),
-        Action::OpenMap,
-        Action::CheckNow,
-        Action::Quit,
-    ] {
-        assert_eq!(Action::from_id(&action.id()), Some(action));
-    }
-    assert_eq!(Action::from_id("info.3"), None);
-}
-
-#[test]
 fn a_long_error_is_cut_and_its_text_wraps_in_a_submenu() {
     let reason = "exit 2: error: expectations at /Users/ranokay/.config/mac/expected.json \
                   are incomplete; run mac apply https://github.com/ranokay/dotfiles/blob/main/docs/a-very-long-path-that-has-no-spaces-in-it.md";

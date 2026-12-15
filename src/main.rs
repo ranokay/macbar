@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use macbar::mac::{self, Failure, Mac, Reading, Subcommand};
-use macbar::menu::{self, Action};
+use macbar::menu::{self, Action, Entry};
 use macbar::place;
 use macbar::report::{DoctorRow, Status, Updates};
 use macbar::schedule::{Due, Observation, Schedule};
@@ -349,6 +349,8 @@ struct Shown {
     summary: String,
     /// The rows failing at the last reading, so each new failure notifies once.
     failing: BTreeSet<String>,
+    /// The menu as last built, so an open menu is rebuilt only when it changes.
+    entries: Vec<Entry>,
 }
 
 fn show(signals: &Signals, shown: &mut Shown, status: &StatusItem) {
@@ -366,10 +368,15 @@ fn show(signals: &Signals, shown: &mut Shown, status: &StatusItem) {
     if !new.is_empty() {
         notify_failing(signals, &new);
     }
+    let entries = menu::build(signals, SystemTime::now());
+    if shown.entries != entries {
+        status.refresh_menu();
+    }
     *shown = Shown {
         light: Some(light),
         summary,
         failing,
+        entries,
     };
 }
 

@@ -94,28 +94,6 @@ pub enum Action {
     Quit,
 }
 
-impl Action {
-    pub fn id(&self) -> String {
-        match self {
-            Action::Open(url) => format!("open:{url}"),
-            Action::OpenMap => "map".to_owned(),
-            Action::CheckNow => "check".to_owned(),
-            Action::Quit => "quit".to_owned(),
-        }
-    }
-
-    pub fn from_id(id: &str) -> Option<Action> {
-        match id {
-            "map" => Some(Action::OpenMap),
-            "check" => Some(Action::CheckNow),
-            "quit" => Some(Action::Quit),
-            _ => id
-                .strip_prefix("open:")
-                .map(|url| Action::Open(url.to_owned())),
-        }
-    }
-}
-
 pub fn terminal_action(name: &str) -> Action {
     Action::Open(format!("warp://tab_config/mac_{name}?new_window=true"))
 }
@@ -381,7 +359,10 @@ fn doctor_title(counts: VerdictCounts) -> String {
     if counts.warn == 0 && counts.fail == 0 && counts.unknown == 0 {
         return format!("Doctor · all {total} pass");
     }
-    let mut parts = vec![format!("{} ok", counts.ok)];
+    let mut parts = Vec::new();
+    if counts.ok > 0 {
+        parts.push(format!("{} ok", counts.ok));
+    }
     if counts.warn > 0 {
         parts.push(count(counts.warn, "warning", "warnings"));
     }
@@ -416,7 +397,7 @@ fn finding_row(row: &DoctorRow) -> Entry {
         None,
     )));
     Entry::Row(Row {
-        label: shorten(&label, WIDTH),
+        label,
         tone: Some(tone),
         enabled: true,
         submenu,

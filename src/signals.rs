@@ -126,7 +126,8 @@ impl Signals {
     }
 
     fn problems(&self) -> Vec<String> {
-        let failing = self.verdict_counts().fail;
+        // Distinct failing ids, as the notifications count them.
+        let failing = self.failing().len();
         if failing > 0 {
             vec![count(failing, "doctor failure", "doctor failures")]
         } else {
@@ -147,7 +148,7 @@ impl Signals {
             reasons.push("log out to finish".to_owned());
         }
         // Drift and clutter that `mac apply` or `mac clean` fixes.
-        let warnings = counts.warn - usize::from(session_warning);
+        let warnings = counts.warn.saturating_sub(usize::from(session_warning));
         if warnings > 0 {
             reasons.push(count(warnings, "doctor warning", "doctor warnings"));
         }
