@@ -53,6 +53,18 @@ fn validator(root: &Path, command: &str) -> jsonschema::Validator {
 }
 
 #[test]
+fn the_schemas_record_the_dotfiles_commit_they_came_from() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = fs::read_to_string(root.join("tests/schemas/SOURCE"))
+        .expect("tests/schemas/SOURCE, written by scripts/refresh-schemas");
+    let sha = source.trim_end_matches('\n');
+    assert!(
+        sha.len() == 40 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        "tests/schemas/SOURCE must hold one full commit sha, got {source:?}"
+    );
+}
+
+#[test]
 fn every_fixture_matches_its_mac_schema() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let fixtures = root.join("tests/fixtures");
