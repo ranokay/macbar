@@ -1,10 +1,10 @@
-//! The Map window ([ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md)):
-//! a sidebar of sections, a grouped list with one search across every section,
-//! and a detail pane, drawn with rune-kit's shell in the system's light or dark
-//! mode. It only reads; the one thing it opens is the declaring file, with VS
-//! Code's `code` on PATH.
+//! The Rune window ([ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md)):
+//! the Map with its sidebar, grouped list and detail pane; the read-only
+//! Settings window; and About. All three share one light-or-dark theme and
+//! only read; the one thing they open is a declaring file in the configured
+//! editor, plus the About links.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::PathBuf;
 
@@ -20,20 +20,105 @@ use crate::mac::Reading;
 use crate::map::{self, Item, Section};
 use crate::place;
 use crate::report::{DoctorRow, Status, Verdict};
+use crate::settings::{Editor, Settings};
 
+mod about;
 mod detail;
+mod settings;
+mod style;
 use detail::detail;
 
-/// Runs VS Code's `code` with these arguments and returns once it started.
-/// Given the app, it reports a later failure back through
+/// Runs the configured editor CLI with these arguments and returns once it
+/// started. Given the app, it reports a later failure back through
 /// [`Window::open_failed`]. A no-op in tests and renders.
-pub type OpenFile = fn(&[OsString], Option<AppHandle<Window>>) -> io::Result<()>;
+pub type OpenFile = fn(&Editor, &[OsString], Option<AppHandle<Window>>) -> io::Result<()>;
+
+/// Opens a URL or file with the system's `/usr/bin/open`.
+pub type OpenExternal = fn(&OsStr);
 
 pub const SIZE: (f32, f32) = (1100.0, 700.0);
 pub const MIN_SIZE: (f32, f32) = (760.0, 460.0);
+pub const ABOUT_SIZE: (f32, f32) = (360.0, 356.0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Map,
+    Settings,
+    About,
+}
+
+impl Page {
+    pub fn size(self, tab: SettingsTab) -> (f32, f32) {
+        match self {
+            Page::Map => SIZE,
+            Page::Settings => tab.size(),
+            Page::About => ABOUT_SIZE,
+        }
+    }
+
+    pub fn min_size(self, tab: SettingsTab) -> (f32, f32) {
+        match self {
+            Page::Map => MIN_SIZE,
+            Page::Settings | Page::About => self.size(tab),
+        }
+    }
+
+    pub fn max_size(self, tab: SettingsTab) -> Option<(f32, f32)> {
+        match self {
+            Page::Map => None,
+            Page::Settings | Page::About => Some(self.size(tab)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsTab {
+    General,
+    Notifications,
+    Actions,
+}
+
+impl SettingsTab {
+    pub const ALL: [SettingsTab; 3] = [
+        SettingsTab::General,
+        SettingsTab::Notifications,
+        SettingsTab::Actions,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            SettingsTab::General => "general",
+            SettingsTab::Notifications => "notifications",
+            SettingsTab::Actions => "actions",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            SettingsTab::General => "General",
+            SettingsTab::Notifications => "Notifications",
+            SettingsTab::Actions => "Actions",
+        }
+    }
+
+    /// The Settings window's size while this tab is shown; each tab's height
+    /// fits its form, as the prototype's did.
+    pub fn size(self) -> (f32, f32) {
+        match self {
+            SettingsTab::General => (560.0, 316.0),
+            SettingsTab::Notifications => (560.0, 300.0),
+            SettingsTab::Actions => (560.0, 360.0),
+        }
+    }
+}
 
 pub struct Window {
     pub checkout: PathBuf,
+    pub settings: Settings,
+    pub page: Page,
+    pub settings_tab: SettingsTab,
+    /// The `--log` file the About window's Log link opens, when given.
+    pub log: Option<PathBuf>,
     /// `None` until the first `mac inventory --json` answers.
     pub inventory: Option<Reading<Inventory>>,
     pub status: Option<Reading<Status>>,
@@ -44,19 +129,26 @@ pub struct Window {
     pub selected: Option<String>,
     pub sidebar: PaneState,
     pub inspector: PaneState,
-    /// The `code` arguments last run for the selected item.
+    /// The editor arguments last run for the selected item or the settings file.
     pub last_opened: Option<Vec<OsString>>,
-    /// Why that `code` failed, shown under the selected item's button.
+    /// Why that editor run failed, shown under the button that started it.
     pub open_error: Option<String>,
     pub open_file: OpenFile,
+    pub open_external: OpenExternal,
     /// The running app, to hide the Dock icon again when the window closes.
     pub app: Option<AppHandle<Window>>,
 }
 
+fn ignore_external(_: &OsStr) {}
+
 impl Window {
-    pub fn new(checkout: PathBuf, open_file: OpenFile) -> Window {
+    pub fn new(checkout: PathBuf, settings: Settings, open_file: OpenFile) -> Window {
         let mut window = Window {
             checkout,
+            settings,
+            page: Page::Map,
+            settings_tab: SettingsTab::General,
+            log: None,
             inventory: None,
             status: None,
             doctor: None,
@@ -69,10 +161,45 @@ impl Window {
             last_opened: None,
             open_error: None,
             open_file,
+            open_external: ignore_external,
             app: None,
         };
         window.rebuild();
         window
+    }
+
+    /// Shows a page, resizing the window for the Settings and About dialogs.
+    pub fn show_page(&mut self, page: Page, tx: &mut Tx) {
+        let changed = self.page != page;
+        self.page = page;
+        if changed {
+            self.last_opened = None;
+            self.open_error = None;
+            self.apply_page_size(tx);
+            if page != Page::Map {
+                tx.center_window();
+            }
+        }
+    }
+
+    pub fn show_tab(&mut self, tab: SettingsTab, tx: &mut Tx) {
+        let changed = self.settings_tab != tab;
+        if changed {
+            self.last_opened = None;
+            self.open_error = None;
+        }
+        self.settings_tab = tab;
+        if changed && self.page == Page::Settings {
+            self.apply_page_size(tx);
+            tx.center_window();
+        }
+    }
+
+    fn apply_page_size(&self, tx: &mut Tx) {
+        let tab = self.settings_tab;
+        let size = self.page.size(tab);
+        tx.set_window_size_limits(Some(self.page.min_size(tab)), self.page.max_size(tab));
+        tx.resize_window_instant(size);
     }
 
     pub fn set_inventory(&mut self, inventory: Reading<Inventory>) {
@@ -141,20 +268,33 @@ impl Window {
     }
 
     pub fn open_selected(&mut self) {
+        let editor = self.settings.editor.clone();
         let Some(args) = self
             .selected_item()
-            .and_then(|item| place::code_args(&self.checkout, &item.origin))
+            .and_then(|item| place::editor_args(&self.checkout, &item.origin, &editor))
         else {
             return;
         };
-        self.open_error = (self.open_file)(&args, self.app.clone())
+        self.run_editor(&editor, args);
+    }
+
+    /// Opens the dotfiles file that declares macbar's settings.
+    pub fn edit_declared(&mut self) {
+        let editor = self.settings.editor.clone();
+        let path = self.checkout.join(&self.settings.declared_in);
+        let args = place::file_args(path, None, &editor);
+        self.run_editor(&editor, args);
+    }
+
+    fn run_editor(&mut self, editor: &Editor, args: Vec<OsString>) {
+        self.open_error = (self.open_file)(editor, &args, self.app.clone())
             .err()
-            .map(|err| format!("VS Code's code did not start: {err}"));
+            .map(|err| format!("{} did not start: {err}", editor.label_command()));
         self.last_opened = Some(args);
     }
 
-    /// Records that `code` with `args` failed after it started. A failure for
-    /// an item no longer selected is dropped; returns whether it was shown.
+    /// Records that the editor with `args` failed after it started. A failure
+    /// for a file no longer shown is dropped; returns whether it was shown.
     pub fn open_failed(&mut self, args: &[OsString], error: String) -> bool {
         if self.last_opened.as_deref() != Some(args) {
             return false;
@@ -187,6 +327,9 @@ pub fn quit_request(_: &mut Window, reason: QuitReason, tx: &mut Tx) -> QuitResp
 }
 
 pub fn on_key(window: &mut Window, event: &KeyEvent, _: &mut Tx) -> bool {
+    if window.page != Page::Map {
+        return false;
+    }
     if shell::is_sidebar_toggle(event) {
         window.sidebar.toggle();
         return true;
@@ -199,6 +342,14 @@ pub fn on_key(window: &mut Window, event: &KeyEvent, _: &mut Tx) -> bool {
 }
 
 pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
+    match window.page {
+        Page::Map => map_view(window, cx),
+        Page::Settings => settings::view(window, cx),
+        Page::About => about::view(window, cx),
+    }
+}
+
+fn map_view(window: &Window, cx: &mut Cx<Window>) -> El {
     let k = Kit::neutral(cx.system_dark());
     let query = window.query();
     let shown = map::visible(&window.items, window.section, query);

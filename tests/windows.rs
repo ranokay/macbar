@@ -1,0 +1,296 @@
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use macbar::report::Status;
+use macbar::settings::{Editor, EditorKind, Settings};
+use macbar::window::{self, Page, SettingsTab, Window};
+use rune::{Env, Runtime};
+
+static EDIT_CALL: Mutex<Option<(Editor, Vec<OsString>)>> = Mutex::new(None);
+static OPENED: Mutex<Vec<OsString>> = Mutex::new(Vec::new());
+
+fn settings() -> Settings {
+    Settings::parse(include_str!("fixtures/settings.json")).expect("settings fixture")
+}
+
+fn status() -> Status {
+    serde_json::from_str(include_str!("fixtures/map/status.json")).expect("status fixture")
+}
+
+fn record_edit(
+    editor: &Editor,
+    args: &[OsString],
+    _: Option<rune::AppHandle<Window>>,
+) -> io::Result<()> {
+    *EDIT_CALL.lock().expect("edit call lock") = Some((editor.clone(), args.to_vec()));
+    Ok(())
+}
+
+fn record_external(target: &OsStr) {
+    OPENED
+        .lock()
+        .expect("opened lock")
+        .push(target.to_os_string());
+}
+
+fn press(rt: &mut Runtime<Window>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key} on screen"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.1);
+}
+
+fn has_text(rt: &Runtime<Window>, needle: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .filter_map(|info| info.text)
+        .any(|text| text.contains(needle))
+}
+
+fn settings_window(settings: Settings) -> Window {
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), settings, record_edit);
+    state.page = Page::Settings;
+    state.set_signals(Some(Ok(status())), None);
+    state
+}
+
+#[test]
+fn settings_shows_every_tab_read_only() {
+    let mut rt = Runtime::new(
+        settings_window(settings()),
+        window::view,
+        Page::Settings.size(SettingsTab::General),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    for key in [
+        "tab:general",
+        "tab:notifications",
+        "tab:actions",
+        "edit",
+        "pane:general",
+    ] {
+        assert!(rt.find(key).is_some(), "{key}");
+    }
+    for expected in [
+        "Check this Mac every",
+        "15 minutes",
+        "Check GitHub every",
+        "30 minutes",
+        "Waking the Mac, a new HEAD or a new generation checks at once.",
+        "Menu bar icon",
+        "Ring (template)",
+        "Declared in dotfiles",
+        "modules/home/macbar.nix",
+        "Edit…",
+        "Checkout",
+        "dotfiles",
+    ] {
+        assert!(has_text(&rt, expected), "missing {expected}");
+    }
+    assert!(
+        !has_text(&rt, "Open at login"),
+        "launchd owns Open at login; it is left out"
+    );
+
+    press(&mut rt, "tab:notifications");
+    assert_eq!(rt.state.settings_tab, SettingsTab::Notifications);
+    for expected in [
+        "Notify when",
+        "a doctor check fails",
+        "a doctor check warns",
+        "an update PR passes its checks",
+        "a setting waits for a login",
+        "Click opens",
+        "the Map, failing rows first",
+        "Quiet hours",
+        "22:00",
+        "08:00",
+    ] {
+        assert!(has_text(&rt, expected), "missing {expected}");
+    }
+    assert!(rt.find("pane:notifications").is_some());
+    assert!(rt.find("pane:general").is_none());
+
+    press(&mut rt, "tab:actions");
+    assert_eq!(rt.state.settings_tab, SettingsTab::Actions);
+    for expected in [
+        "Run commands in",
+        "Warp",
+        "Open files in",
+        "VS Code",
+        "Apply runs",
+        "Pull and apply runs",
+        "Show diff runs",
+        "Doctor runs",
+        "mac apply",
+        "mac apply --pull",
+        "mac diff",
+        "mac doctor",
+        "opens warp://tab_config/mac_apply?new_window=true",
+        "runs /Applications/Rex.app/Contents/MacOS/rex run -- mac doctor",
+    ] {
+        assert!(has_text(&rt, expected), "missing {expected}");
+    }
+    assert!(rt.find("pane:actions").is_some());
+}
+
+#[test]
+fn notifications_show_quiet_hours_off_or_their_times() {
+    let mut quiet_off = settings();
+    quiet_off.notify.quiet_hours = None;
+    quiet_off.notify.click_opens = macbar::settings::ClickOpens::Menu;
+    let mut state = settings_window(quiet_off);
+    state.settings_tab = SettingsTab::Notifications;
+    let mut rt = Runtime::new(
+        state,
+        window::view,
+        Page::Settings.size(SettingsTab::Notifications),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    assert!(has_text(&rt, "Quiet hours"));
+    assert!(has_text(&rt, "Off"));
+    assert!(!has_text(&rt, "22:00"));
+    assert!(has_text(&rt, "the menu"));
+}
+
+#[test]
+fn edit_opens_the_declaring_file_in_the_configured_editor() {
+    let mut custom = settings();
+    custom.declared_in = "hosts/mac.nix".to_owned();
+    custom.editor = Editor {
+        kind: EditorKind::Zed,
+        command: PathBuf::from("/opt/homebrew/bin/zed"),
+    };
+    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let mut state = Window::new(scratch.clone(), custom.clone(), record_edit);
+    state.page = Page::Settings;
+    *EDIT_CALL.lock().expect("edit call lock") = None;
+    let mut rt = Runtime::new(
+        state,
+        window::view,
+        Page::Settings.size(SettingsTab::General),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    press(&mut rt, "edit");
+    let expected = scratch.join("hosts/mac.nix").into_os_string();
+    assert_eq!(
+        rt.state.last_opened,
+        Some(vec![expected.clone()]),
+        "Zed opens the path with no --goto"
+    );
+    assert_eq!(rt.state.open_error, None);
+    let call = EDIT_CALL.lock().expect("edit call lock").clone();
+    assert_eq!(call, Some((custom.editor.clone(), vec![expected])));
+}
+
+#[test]
+fn a_missing_editor_shows_its_error_under_edit() {
+    let mut state = Window::new(
+        PathBuf::from("/Users/me/dotfiles"),
+        settings(),
+        |_, _, _| Err(io::Error::from(io::ErrorKind::NotFound)),
+    );
+    state.page = Page::Settings;
+    let mut rt = Runtime::new(
+        state,
+        window::view,
+        Page::Settings.size(SettingsTab::General),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    assert!(rt.find("edit-error").is_none());
+    press(&mut rt, "edit");
+    assert!(
+        rt.state
+            .open_error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("VS Code's code did not start")),
+        "{:?}",
+        rt.state.open_error
+    );
+    assert!(has_text(&rt, "VS Code's code did not start"));
+    press(&mut rt, "tab:actions");
+    assert_eq!(rt.state.open_error, None, "changing tabs clears the error");
+}
+
+#[test]
+fn about_shows_the_facts_and_links_open_their_targets() {
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), settings(), record_edit);
+    state.page = Page::About;
+    state.log = Some(PathBuf::from("/tmp/macbar.log"));
+    state.set_signals(Some(Ok(status())), None);
+    state.open_external = record_external;
+    let mut rt = Runtime::new(
+        state,
+        window::view,
+        Page::About.size(SettingsTab::General),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    for expected in [
+        "macbar".to_owned(),
+        macbar::about::version_line(),
+        macbar::about::rune_rev().to_owned(),
+        "mac … --json".to_owned(),
+        "21 · bd31a0a".to_owned(),
+        "Release notes".to_owned(),
+        "ADR 0020".to_owned(),
+        "Log".to_owned(),
+    ] {
+        assert!(has_text(&rt, &expected), "missing {expected}");
+    }
+    assert!(has_text(&rt, "dotfiles"));
+
+    OPENED.lock().expect("opened lock").clear();
+    press(&mut rt, "link:release-notes");
+    press(&mut rt, "link:adr");
+    press(&mut rt, "link:log");
+    let opened = OPENED.lock().expect("opened lock").clone();
+    assert_eq!(
+        opened,
+        vec![
+            OsString::from(macbar::about::release_url()),
+            OsString::from(macbar::about::ADR_URL),
+            OsString::from("/tmp/macbar.log"),
+        ]
+    );
+}
+
+#[test]
+fn about_without_a_log_file_ignores_the_log_link() {
+    let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), settings(), record_edit);
+    state.page = Page::About;
+    state.open_external = record_external;
+    let mut rt = Runtime::new(
+        state,
+        window::view,
+        Page::About.size(SettingsTab::General),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    OPENED.lock().expect("opened lock").clear();
+    press(&mut rt, "link:log");
+    assert!(OPENED.lock().expect("opened lock").is_empty());
+    assert!(has_text(&rt, "not read yet"), "no status reading yet");
+}
+
+#[test]
+fn pages_carry_the_sizes_the_window_uses() {
+    let general = SettingsTab::General;
+    assert_eq!(Page::Map.size(general), window::SIZE);
+    assert_eq!(Page::Map.min_size(general), window::MIN_SIZE);
+    assert_eq!(Page::Map.max_size(general), None);
+    for tab in SettingsTab::ALL {
+        assert_eq!(Page::Settings.size(tab), tab.size());
+        assert_eq!(Page::Settings.min_size(tab), tab.size());
+        assert_eq!(Page::Settings.max_size(tab), Some(tab.size()));
+    }
+    assert!(SettingsTab::General.size() != SettingsTab::Actions.size());
+    assert_eq!(Page::About.size(general), window::ABOUT_SIZE);
+    assert_eq!(Page::About.max_size(general), Some(window::ABOUT_SIZE));
+}

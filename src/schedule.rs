@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-pub const LOCAL_EVERY: Duration = Duration::from_secs(15 * 60);
-pub const UPDATES_EVERY: Duration = Duration::from_secs(30 * 60);
 const SLEEP_GAP: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,8 +20,10 @@ pub struct Due {
     pub updates: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Schedule {
+    local_every: Duration,
+    updates_every: Duration,
     previous: Option<Observation>,
     local_at: Option<SystemTime>,
     updates_at: Option<SystemTime>,
@@ -31,6 +31,17 @@ pub struct Schedule {
 }
 
 impl Schedule {
+    pub fn new(local_every: Duration, updates_every: Duration) -> Schedule {
+        Schedule {
+            local_every,
+            updates_every,
+            previous: None,
+            local_at: None,
+            updates_at: None,
+            pending: Due::default(),
+        }
+    }
+
     pub fn observe(&mut self, now: Observation) {
         if let Some(before) = &self.previous {
             let wall = now.wall.duration_since(before.wall).unwrap_or_default();
@@ -40,10 +51,10 @@ impl Schedule {
                 self.pending.local = true;
             }
         }
-        if elapsed(self.local_at, now.wall, LOCAL_EVERY) {
+        if elapsed(self.local_at, now.wall, self.local_every) {
             self.pending.local = true;
         }
-        if elapsed(self.updates_at, now.wall, UPDATES_EVERY) {
+        if elapsed(self.updates_at, now.wall, self.updates_every) {
             self.pending.updates = true;
         }
         self.previous = Some(now);

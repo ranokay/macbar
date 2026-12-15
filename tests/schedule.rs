@@ -50,7 +50,7 @@ fn tick(schedule: &mut Schedule, clock: &Clock, running: Due) -> Due {
 }
 
 fn started() -> (Schedule, Clock) {
-    let mut schedule = Schedule::default();
+    let mut schedule = new_schedule(15 * 60, 30 * 60);
     let clock = Clock::new();
     let both = Due {
         local: true,
@@ -58,6 +58,13 @@ fn started() -> (Schedule, Clock) {
     };
     assert_eq!(tick(&mut schedule, &clock, IDLE), both);
     (schedule, clock)
+}
+
+fn new_schedule(local_seconds: u64, updates_seconds: u64) -> Schedule {
+    Schedule::new(
+        Duration::from_secs(local_seconds),
+        Duration::from_secs(updates_seconds),
+    )
 }
 
 #[test]
@@ -74,6 +81,44 @@ fn local_signals_refresh_every_15_minutes_and_updates_every_30() {
         }
     );
     clock.pass(15 * 60);
+    assert_eq!(
+        tick(&mut schedule, &clock, IDLE),
+        Due {
+            local: true,
+            updates: true
+        }
+    );
+}
+
+#[test]
+fn the_settings_intervals_decide_when_each_group_is_due() {
+    let mut schedule = new_schedule(5 * 60, 60 * 60);
+    let clock = Clock::new();
+    let both = Due {
+        local: true,
+        updates: true,
+    };
+    assert_eq!(tick(&mut schedule, &clock, IDLE), both);
+    let mut clock = clock;
+    clock.pass(4 * 60 + 55);
+    assert_eq!(tick(&mut schedule, &clock, IDLE), IDLE);
+    clock.pass(5);
+    assert_eq!(
+        tick(&mut schedule, &clock, IDLE),
+        Due {
+            local: true,
+            updates: false
+        }
+    );
+    clock.pass(5 * 60);
+    assert_eq!(
+        tick(&mut schedule, &clock, IDLE),
+        Due {
+            local: true,
+            updates: false
+        }
+    );
+    clock.pass(50 * 60);
     assert_eq!(
         tick(&mut schedule, &clock, IDLE),
         Due {

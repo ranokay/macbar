@@ -31,6 +31,7 @@ use objc2_foundation::{
 
 use crate::icon;
 use crate::menu::{self, Action, Entry, Row, Tone};
+use crate::settings::{IconStyle, Settings};
 use crate::signals::{Light, Signals};
 
 const ICON_POINTS: f64 = 18.0;
@@ -45,6 +46,7 @@ thread_local! {
 
 struct TargetIvars {
     signals: SharedSignals,
+    settings: Settings,
     on_action: Arc<dyn Fn(Action) + Send + Sync>,
     /// The actions of the items last built; each item's tag indexes this list.
     actions: RefCell<Vec<Action>>,
@@ -95,7 +97,7 @@ impl MenuTarget {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let entries = menu::build(&signals, SystemTime::now());
+        let entries = menu::build(&signals, &self.ivars().settings, SystemTime::now());
         self.ivars().actions.borrow_mut().clear();
         menu.removeAllItems();
         append_items(mtm, menu, &entries, self);
@@ -107,6 +109,7 @@ struct Native {
     item: Retained<NSStatusItem>,
     button: Retained<NSStatusBarButton>,
     menu: Retained<NSMenu>,
+    icon_style: IconStyle,
     // AppKit holds menu delegates weakly and item targets unretained:
     // https://developer.apple.com/documentation/appkit/nsmenu/delegate
     target: Retained<MenuTarget>,
@@ -126,6 +129,7 @@ pub struct StatusItem;
 impl StatusItem {
     pub fn new(
         signals: SharedSignals,
+        settings: Settings,
         on_action: Arc<dyn Fn(Action) + Send + Sync>,
     ) -> Result<Self, String> {
         let mtm = MainThreadMarker::new()
@@ -142,7 +146,8 @@ impl StatusItem {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let light = initial.light();
-        apply_icon(&button, light)?;
+        let icon_style = settings.icon;
+        apply_icon(&button, light, icon_style)?;
         button.setToolTip(Some(&NSString::from_str(&initial.summary())));
 
         // SAFETY: main-thread NSObject initialization immediately after set_ivars.
@@ -150,6 +155,7 @@ impl StatusItem {
             msg_send![
                 super(mtm.alloc().set_ivars(TargetIvars {
                     signals,
+                    settings,
                     on_action,
                     actions: RefCell::default(),
                 })),
@@ -167,6 +173,7 @@ impl StatusItem {
                 item,
                 button,
                 menu,
+                icon_style,
                 target,
             });
         });
@@ -186,10 +193,23 @@ impl StatusItem {
     pub fn set_icon(&self, light: Light) {
         run_on_main(move || {
             with_item(|native| {
-                if let Err(err) = apply_icon(&native.button, light) {
+                if let Err(err) = apply_icon(&native.button, light, native.icon_style) {
                     eprintln!("macbar: the icon could not change: {err}");
                 }
                 log_position(native);
+            });
+        });
+    }
+
+    /// Pops the status item's menu open, as a click on the item would.
+    pub fn open_menu(&self) {
+        run_on_main(|| {
+            with_item(|native| {
+                // SAFETY: the button is a live NSControl on the main thread and
+                // performClick opens its status item menu.
+                unsafe {
+                    native.button.performClick(None);
+                }
             });
         });
     }
@@ -218,9 +238,9 @@ fn accessibility_label(light: Light) -> String {
     format!("macbar: {}", light.title())
 }
 
-fn apply_icon(button: &NSStatusBarButton, light: Light) -> Result<(), String> {
+fn apply_icon(button: &NSStatusBarButton, light: Light, style: IconStyle) -> Result<(), String> {
     let label = accessibility_label(light);
-    let image = icon_image(light, &label)?;
+    let image = icon_image(light, style, &label)?;
     button.setImage(Some(&image));
     button.setAccessibilityLabel(Some(&NSString::from_str(&label)));
     Ok(())
@@ -264,13 +284,13 @@ fn log_position(native: &Native) {
     eprintln!("macbar: menu bar item at {x},{y} size {width}x{height}");
 }
 
-fn icon_image(light: Light, label: &str) -> Result<Retained<NSImage>, String> {
-    let glyph = icon::glyph(light);
+fn icon_image(light: Light, style: IconStyle, label: &str) -> Result<Retained<NSImage>, String> {
+    let glyph = icon::glyph(light, style);
     glyph_image(&glyph.rgba, ICON_POINTS, glyph.template, label)
 }
 
 fn header_image(light: Light, label: &str) -> Result<Retained<NSImage>, String> {
-    let glyph = icon::glyph(light);
+    let glyph = icon::glyph(light, IconStyle::Template);
     let color = tone_color(light_tone(light))
         .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
         .ok_or_else(|| "the header tone has no sRGB color".to_owned())?;

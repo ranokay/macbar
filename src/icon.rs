@@ -1,5 +1,6 @@
 use std::f32::consts::TAU;
 
+use crate::settings::IconStyle;
 use crate::signals::Light;
 
 pub const SIZE: u32 = 44;
@@ -7,6 +8,9 @@ const CENTER: f32 = (SIZE as f32 - 1.0) * 0.5;
 const RING: f32 = 15.0;
 const STROKE: f32 = 3.0;
 const ALERT: [u8; 3] = [235, 87, 68];
+const GREEN: [u8; 3] = [48, 161, 78];
+const YELLOW: [u8; 3] = [201, 138, 0];
+const GREY: [u8; 3] = [142, 142, 147];
 const DASHES: f32 = 8.0;
 const DASH_ON: f32 = 0.55;
 
@@ -15,10 +19,20 @@ pub struct Glyph {
     pub template: bool,
 }
 
-pub fn glyph(light: Light) -> Glyph {
-    let (rgb, template) = match light {
-        Light::Problem => (ALERT, false),
-        _ => ([0, 0, 0], true),
+/// The status item's glyph in `style`: a template glyph follows the menu bar's
+/// colour (with the red alert on a problem), while colour tints every state.
+pub fn glyph(light: Light, style: IconStyle) -> Glyph {
+    let (rgb, template) = match style {
+        IconStyle::Template => match light {
+            Light::Problem => (ALERT, false),
+            _ => ([0, 0, 0], true),
+        },
+        IconStyle::Colour => match light {
+            Light::AllClear => (GREEN, false),
+            Light::SomethingToDo => (YELLOW, false),
+            Light::CantTell => (GREY, false),
+            Light::Problem => (ALERT, false),
+        },
     };
     let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
     for y in 0..SIZE {

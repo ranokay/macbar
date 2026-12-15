@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -8,7 +7,8 @@ use macbar::menu::{
     self, Action, Entry, Row, SUBTITLE_WIDTH, Tone, WIDTH, terminal_action, terminal_command,
 };
 use macbar::report::{Checks, UpdatePr, Updates};
-use macbar::signals::{Light, Signals, newly_failing};
+use macbar::settings::{ActionName, Launch, Settings};
+use macbar::signals::{Light, Signals};
 
 fn fixture(scenario: &str, subcommand: Subcommand) -> (Option<i32>, Vec<u8>, Vec<u8>) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -206,7 +206,7 @@ fn each_scenario_lights_its_state() {
 
 #[test]
 fn all_clear_menu_lists_every_section_and_value() {
-    let menu = menu::build(&signals("clear"), now());
+    let menu = menu::build(&signals("clear"), &Settings::default(), now());
     assert_eq!(header(&menu), ("All clear", "Nothing needs attention"));
     assert_eq!(
         sections(&menu),
@@ -218,14 +218,20 @@ fn all_clear_menu_lists_every_section_and_value() {
     assert_eq!(apply.symbol, Some("apple.terminal"));
     assert!(apply.bold);
     assert_eq!(apply.shortcut, Some('a'));
-    assert_eq!(apply.action, Some(&terminal_action("apply")));
+    assert_eq!(
+        apply.action,
+        Some(&terminal_action(&Settings::default(), ActionName::Apply))
+    );
     assert!(apply.enabled);
     assert!(!has_row_starting(&menu, "Pull and apply…"));
 
     let diff = row(&menu, "Show diff…");
     assert_eq!(diff.symbol, Some("plus.forwardslash.minus"));
     assert_eq!(diff.shortcut, Some('d'));
-    assert_eq!(diff.action, Some(&terminal_action("diff")));
+    assert_eq!(
+        diff.action,
+        Some(&terminal_action(&Settings::default(), ActionName::Diff))
+    );
     assert!(diff.enabled);
 
     for (label, value, symbol) in [
@@ -272,7 +278,10 @@ fn all_clear_menu_lists_every_section_and_value() {
 
     let run_doctor = row(&menu, "Run doctor…");
     assert_eq!(run_doctor.symbol, Some("waveform.path.ecg"));
-    assert_eq!(run_doctor.action, Some(&terminal_action("doctor")));
+    assert_eq!(
+        run_doctor.action,
+        Some(&terminal_action(&Settings::default(), ActionName::Doctor))
+    );
     assert!(run_doctor.enabled);
 
     let map = row(&menu, "Open Map…");
@@ -306,7 +315,7 @@ fn todo_menu_lists_commits_behind_prs_and_findings() {
         signals.summary(),
         "Something to do: 1 doctor warning, 2 commits on HEAD not applied, checkout 1 commit behind GitHub, 4 commits on main not applied, 1 update PR passing"
     );
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_eq!(
         header(&menu),
         (
@@ -319,11 +328,17 @@ fn todo_menu_lists_commits_behind_prs_and_findings() {
     assert_eq!(apply.symbol, Some("apple.terminal"));
     assert!(apply.bold);
     assert_eq!(apply.shortcut, Some('a'));
-    assert_eq!(apply.action, Some(&terminal_action("apply")));
+    assert_eq!(
+        apply.action,
+        Some(&terminal_action(&Settings::default(), ActionName::Apply))
+    );
 
     let pull = row(&menu, "Pull and apply…");
     assert_eq!(pull.symbol, Some("arrow.triangle.pull"));
-    assert_eq!(pull.action, Some(&terminal_action("pull")));
+    assert_eq!(
+        pull.action,
+        Some(&terminal_action(&Settings::default(), ActionName::Pull))
+    );
     assert_eq!(pull.shortcut, None);
     assert!(pull.enabled);
 
@@ -380,7 +395,7 @@ fn todo_menu_lists_commits_behind_prs_and_findings() {
 fn problem_menu_counts_ok_warn_and_fail_and_wraps_details() {
     let signals = signals("problem");
     assert_eq!(signals.summary(), "Problem: 1 doctor failure");
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_eq!(header(&menu), ("Problem", "1 doctor failure"));
     assert_eq!(row(&menu, "Apply 2 commits…").shortcut, Some('a'));
     assert!(!has_row_starting(&menu, "Pull and apply…"));
@@ -423,7 +438,7 @@ fn unknown_menu_keeps_cant_tell_rows_and_unknown_findings() {
         signals.summary(),
         "Can't tell: mac updates failed, 1 doctor check unknown"
     );
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_eq!(
         header(&menu),
         ("Can't tell", "mac updates failed · 1 doctor check unknown")
@@ -483,7 +498,7 @@ fn a_setting_waiting_for_a_login_says_to_log_out() {
         .expect("session row"),
     );
     assert_eq!(signals.summary(), "Something to do: log out to finish");
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_eq!(header(&menu).1, "log out to finish");
     assert_eq!(sections(&menu)[2], "Doctor · 3 ok, 1 warning");
     let session = row_starting(&menu, "session:");
@@ -500,7 +515,7 @@ fn a_setting_waiting_for_a_login_says_to_log_out() {
         signals.summary(),
         "Something to do: log out to finish, 1 doctor warning"
     );
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_eq!(header(&menu).1, "log out to finish · 1 doctor warning");
     assert_eq!(sections(&menu)[2], "Doctor · 3 ok, 2 warnings");
     let taps = row(&menu, "taps: drift");
@@ -519,36 +534,78 @@ fn rows_with_other_warning(signals: &mut Signals) {
 }
 
 #[test]
-fn each_new_failure_notifies_once() {
-    let set = |ids: &[&str]| {
-        ids.iter()
-            .map(|id| (*id).to_owned())
-            .collect::<BTreeSet<_>>()
+fn a_terminal_action_names_its_command_and_launch() {
+    let settings = Settings::default();
+    let Action::Terminal { command, launch } = terminal_action(&settings, ActionName::Doctor)
+    else {
+        panic!("a terminal action starts its launch");
     };
-    assert_eq!(signals("problem").failing(), set(&["nix-daemon"]));
+    assert_eq!(command, "mac doctor");
     assert_eq!(
-        newly_failing(&set(&[]), &set(&["nix", "disk"])),
-        ["disk", "nix"]
+        launch,
+        Launch::Open("warp://tab_config/mac_doctor?new_window=true".to_owned())
     );
-    assert!(newly_failing(&set(&["nix"]), &set(&["nix"])).is_empty());
-    assert_eq!(newly_failing(&set(&["nix"]), &set(&["nix", "rc"])), ["rc"]);
-    // A row that recovered and fails again is new again.
-    assert_eq!(newly_failing(&set(&[]), &set(&["nix"])), ["nix"]);
+    let Action::Terminal { command, .. } = terminal_action(&settings, ActionName::Pull) else {
+        panic!("a terminal action starts its launch");
+    };
+    assert_eq!(command, "mac apply --pull");
+    assert_eq!(terminal_command(ActionName::Apply), "mac apply");
 }
 
 #[test]
-fn a_terminal_action_names_its_command() {
-    let Action::Open(url) = terminal_action("doctor") else {
-        panic!("a terminal action opens a URL");
-    };
-    assert_eq!(terminal_command(&url).as_deref(), Some("mac doctor"));
-    let Action::Open(url) = terminal_action("pull") else {
-        panic!("a terminal action opens a URL");
-    };
-    assert_eq!(terminal_command(&url).as_deref(), Some("mac apply --pull"));
+fn the_menu_offers_settings_and_about_above_quit() {
+    let menu = menu::build(&signals("clear"), &Settings::default(), now());
+    let settings = row(&menu, "Settings…");
+    assert_eq!(settings.symbol, Some("gearshape"));
+    assert_eq!(settings.shortcut, Some(','));
+    assert_eq!(settings.action, Some(&Action::OpenSettings));
+    assert!(settings.enabled);
+    let about = row(&menu, "About macbar");
+    assert_eq!(about.symbol, Some("info.circle"));
+    assert_eq!(about.shortcut, None);
+    assert_eq!(about.action, Some(&Action::OpenAbout));
+    assert!(about.enabled);
+    let labels: Vec<&str> = rows(&menu)
+        .map(|row| row.label)
+        .filter(|label| {
+            *label == "Check now"
+                || *label == "Settings…"
+                || *label == "About macbar"
+                || *label == "Quit macbar"
+        })
+        .collect();
     assert_eq!(
-        terminal_command("https://github.com/ranokay/dotfiles/pull/89"),
-        None
+        labels,
+        ["Check now", "Settings…", "About macbar", "Quit macbar"]
+    );
+    assert_fits_width(&menu);
+}
+
+#[test]
+fn declared_actions_drive_the_terminal_rows() {
+    let mut custom = Settings::default();
+    custom.actions.apply = Launch::Run(vec![
+        "/Applications/Rex.app/Contents/MacOS/rex".to_owned(),
+        "run".to_owned(),
+        "--".to_owned(),
+        "mac".to_owned(),
+        "apply".to_owned(),
+    ]);
+    custom.actions.doctor = Launch::Open("/Users/me/bin/mac-doctor.command".to_owned());
+    let menu = menu::build(&signals("clear"), &custom, now());
+    assert_eq!(
+        row(&menu, "Apply…").action,
+        Some(&Action::Terminal {
+            command: "mac apply".to_owned(),
+            launch: custom.actions.apply.clone(),
+        })
+    );
+    assert_eq!(
+        row(&menu, "Run doctor…").action,
+        Some(&Action::Terminal {
+            command: "mac doctor".to_owned(),
+            launch: Launch::Open("/Users/me/bin/mac-doctor.command".to_owned()),
+        })
     );
 }
 
@@ -560,7 +617,7 @@ fn before_the_first_reading_nothing_can_be_told() {
         signals.summary(),
         "Can't tell: status, doctor, updates not read yet"
     );
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_eq!(
         header(&menu),
         ("Can't tell", "status, doctor, updates not read yet")
@@ -600,28 +657,38 @@ fn the_check_line_says_how_long_ago_or_that_a_check_runs() {
         (14 * 60 + 59, "Checked 14 min ago"),
     ] {
         signals.checked_at = Some(now() - Duration::from_secs(age));
-        let menu = menu::build(&signals, now());
+        let menu = menu::build(&signals, &Settings::default(), now());
         let checked = row(&menu, line);
         assert!(!checked.enabled, "{line}");
         assert_eq!(checked.action, None, "{line}");
     }
     signals.checking = true;
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert!(!row(&menu, "Checking…").enabled);
 }
 
 #[test]
 fn terminal_actions_open_warp_tab_configs_and_the_map_opens() {
-    let menu = menu::build(&signals("clear"), now());
+    let settings = Settings::default();
+    let menu = menu::build(&signals("clear"), &settings, now());
     for (label, name) in [
-        ("Apply…", "apply"),
-        ("Show diff…", "diff"),
-        ("Run doctor…", "doctor"),
+        ("Apply…", ActionName::Apply),
+        ("Show diff…", ActionName::Diff),
+        ("Run doctor…", ActionName::Doctor),
     ] {
-        assert_eq!(action(&menu, label), (&terminal_action(name), true));
         assert_eq!(
-            terminal_action(name),
-            Action::Open(format!("warp://tab_config/mac_{name}?new_window=true"))
+            action(&menu, label),
+            (&terminal_action(&settings, name), true)
+        );
+        assert_eq!(
+            terminal_action(&settings, name),
+            Action::Terminal {
+                command: terminal_command(name),
+                launch: Launch::Open(format!(
+                    "warp://tab_config/mac_{}?new_window=true",
+                    name.id()
+                )),
+            }
         );
     }
     assert_eq!(action(&menu, "Open Map…"), (&Action::OpenMap, true));
@@ -638,7 +705,7 @@ fn a_long_error_is_cut_and_its_text_wraps_in_a_submenu() {
         subcommand: Subcommand::Doctor,
         reason: reason.to_owned(),
     }));
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_fits_width(&menu);
     assert_eq!(sections(&menu)[2], "Doctor");
     let doctor = row(&menu, "Can't tell");
@@ -661,7 +728,7 @@ fn a_word_exactly_as_wide_as_the_menu_gets_a_line_of_its_own() {
         subcommand: Subcommand::Status,
         reason: format!("exit 2: {word} after"),
     }));
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     assert_fits_width(&menu);
     assert_eq!(row(&menu, "Status").value, Some("can't tell"));
     let status = row(&menu, "Status");
@@ -671,14 +738,14 @@ fn a_word_exactly_as_wide_as_the_menu_gets_a_line_of_its_own() {
 #[test]
 fn pull_and_apply_is_offered_only_while_the_checkout_is_behind() {
     for scenario in ["clear", "todo", "problem", "unknown"] {
-        let menu = menu::build(&signals(scenario), now());
+        let menu = menu::build(&signals(scenario), &Settings::default(), now());
         assert_eq!(
             has_row_starting(&menu, "Pull and apply…"),
             scenario == "todo",
             "{scenario}"
         );
     }
-    let menu = menu::build(&signals_clear(), now());
+    let menu = menu::build(&signals_clear(), &Settings::default(), now());
     assert!(!has_row_starting(&menu, "Pull and apply…"));
 }
 
@@ -695,7 +762,7 @@ fn a_failing_update_pr_shows_failing() {
         commits_behind_main: Some(0),
         checkout_behind_main: Some(0),
     }));
-    let menu = menu::build(&signals, now());
+    let menu = menu::build(&signals, &Settings::default(), now());
     let pr = row(&menu, "#7 Fix the flaky test");
     assert_eq!(pr.value, Some("failing"));
     assert_eq!(pr.symbol, Some("arrow.triangle.pull"));
@@ -716,7 +783,7 @@ fn the_header_opens_the_map() {
         ("problem", Light::Problem),
         ("unknown", Light::CantTell),
     ] {
-        let menu = menu::build(&signals(scenario), now());
+        let menu = menu::build(&signals(scenario), &Settings::default(), now());
         assert_eq!(header_action(&menu), &Action::OpenMap, "{scenario}");
         assert_eq!(header_light(&menu), light, "{scenario}");
     }

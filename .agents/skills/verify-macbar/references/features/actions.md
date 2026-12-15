@@ -1,11 +1,11 @@
 # Actions
 
-The menu's actions: each update PR opens in the browser; Apply… or Apply N commits…, Pull and apply… (`mac_pull`, which runs `mac apply --pull`), Show diff… and Run doctor… open `warp://tab_config/mac_<action>?new_window=true`, and Pull and apply… appears only while the checkout is behind GitHub; Open Map… opens the Map window ([map.md](map.md)); Check now refreshes; Quit macbar ends macbar.
+The menu's actions: each update PR opens in the browser; Apply… or Apply N commits…, Pull and apply… (whose Warp tab runs `mac apply --pull`), Show diff… and Run doctor… start as `--settings` declares — by default `warp://tab_config/mac_<action>?new_window=true` through `/usr/bin/open`, or an `open` target or direct `run` argv — and Pull and apply… appears only while the checkout is behind GitHub; Open Map… opens the Map window ([map.md](map.md)); Settings… and About macbar open their windows ([windows.md](windows.md)); Check now refreshes; Quit macbar ends macbar.
 
 ## Sub-features
 
 - actions.pr: picking an update PR opens its URL with `open`.
-- actions.terminal: Apply…, Pull and apply…, Show diff… and Run doctor… open their Warp Tab Config; when `open` fails, a notification names the command.
+- actions.terminal: Apply…, Pull and apply…, Show diff… and Run doctor… start as the settings declare; when starting fails, a notification names the `mac` command.
 - actions.map: Open Map… opens the Map window with a Dock icon.
 - actions.quit: Quit macbar ends the process and removes the item.
 

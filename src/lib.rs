@@ -1,12 +1,16 @@
+pub mod about;
+pub mod clock;
 pub mod git;
 pub mod icon;
 pub mod inventory;
 pub mod mac;
 pub mod map;
 pub mod menu;
+pub mod notify;
 pub mod place;
 pub mod report;
 pub mod schedule;
+pub mod settings;
 pub mod signals;
 pub mod status_item;
 pub mod window;

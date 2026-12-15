@@ -1,6 +1,6 @@
 [package]
 name = "macbar"
-version = "0.4.2"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
 description = "A menu bar status item and map for one Mac's nix-darwin configuration"
@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 dispatch2 = "0.3"
+libc = "0.2"
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
