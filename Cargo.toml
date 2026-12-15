@@ -12,6 +12,7 @@ publish = false
 rune = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24", default-features = false }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }
+rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -148,6 +148,27 @@ exit 0"#,
 }
 
 #[test]
+fn a_stopped_command_takes_its_whole_process_group_with_it() {
+    let fake = FakeMac::new(
+        "group",
+        r#"sleep 30 &
+echo "$!" > "$(dirname "$0")/grandchild.pid"
+wait"#,
+    );
+    let failure = fake
+        .mac(Duration::from_secs(1))
+        .status()
+        .expect_err("timeout");
+    assert_eq!(failure.reason, "no answer after 1 s");
+    let pid = fs::read_to_string(fake.dir.join("grandchild.pid")).expect("pid");
+    assert!(
+        gone(pid.trim(), Duration::from_secs(2)),
+        "grandchild {} still runs",
+        pid.trim()
+    );
+}
+
+#[test]
 fn a_missing_checkout_runs_nothing() {
     let fake = FakeMac::new("missing", "exit 0");
     let mut mac = fake.mac(Duration::from_secs(10));

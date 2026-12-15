@@ -6,6 +6,8 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process_group};
 use serde::de::DeserializeOwned;
 
 use crate::inventory::{self, Inventory};
@@ -189,21 +191,6 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Reader {
 
 type Reader = thread::JoinHandle<io::Result<Vec<u8>>>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Signal {
-    Term,
-    Kill,
-}
-
-impl Signal {
-    fn name(self) -> &'static str {
-        match self {
-            Signal::Term => "TERM",
-            Signal::Kill => "KILL",
-        }
-    }
-}
-
 /// Stops the command's process group with SIGTERM, then with SIGKILL if
 /// anything of it is left after `KILL_GRACE`, and reaps the leader.
 ///
@@ -213,12 +200,14 @@ impl Signal {
 /// waiting, checked just before the signal: something still holds the
 /// output open, so the group has not ended.
 fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
-    let leader = child.id();
-    signal_group(leader, Signal::Term);
+    // The child leads its own group (`process_group(0)`), so its pid is the
+    // group's id.
+    let leader = Pid::from_child(&child);
+    signal_group(leader, Signal::TERM);
     thread::spawn(move || {
         thread::sleep(KILL_GRACE);
         if !reaped || readers.iter().any(|reader| !reader.is_finished()) {
-            signal_group(leader, Signal::Kill);
+            signal_group(leader, Signal::KILL);
         }
         if let Err(err) = child.wait() {
             eprintln!("macbar: waiting for a stopped mac command failed: {err}");
@@ -226,32 +215,16 @@ fn abandon(mut child: Child, reaped: bool, readers: [Reader; 2]) {
     });
 }
 
-/// Sends `signal` to the process group `leader` leads, through `/bin/kill`
-/// because std has no call for a process group (WA-003). A SIGKILL that finds
+/// Sends `signal` to the process group `leader` leads. A SIGKILL that finds
 /// no process is the expected end of a group that exited on SIGTERM; any
-/// other failure is logged with `kill`'s own message.
-fn signal_group(leader: u32, signal: Signal) {
-    let name = signal.name();
-    let result = spawn(
-        Command::new("/bin/kill")
-            .args([&format!("-{name}"), "--", &format!("-{leader}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped()),
-    )
-    .and_then(Child::wait_with_output);
-    match result {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => {
-            let message = String::from_utf8_lossy(&output.stderr);
-            let gone = message.contains("No such process");
-            if !(gone && signal == Signal::Kill) {
-                eprintln!(
-                    "macbar: SIG{name} to process group {leader} failed: {}: {}",
-                    output.status,
-                    message.trim()
-                );
-            }
-        }
-        Err(err) => eprintln!("macbar: SIG{name} to process group {leader} failed: {err}"),
+/// other failure is logged with the error's own message.
+fn signal_group(leader: Pid, signal: Signal) {
+    if let Err(err) = kill_process_group(leader, signal)
+        && !(err == Errno::SRCH && signal == Signal::KILL)
+    {
+        // rustix's Debug names a signal `Signal::TERM`; the log says SIGTERM.
+        let name = format!("{signal:?}").replace("Signal::", "SIG");
+        let group = leader.as_raw_pid();
+        eprintln!("macbar: {name} to process group {group} failed: {err}");
     }
 }

@@ -49,18 +49,6 @@ When a reason goes away, delete the code and the entry in the same change.
 - **Check:** review
 - **Reviewed:** 2026-12-15
 
-## WA-003: process groups are signalled through /bin/kill
-
-- **Kind:** gap
-- **Upstream:** std signals only the child itself (`Child::kill`) and has no
-  call for a process group. The libc call is `killpg`.
-- **Here:** `mac::signal_group` runs `/bin/kill -SIG -- -PGID`, which needs
-  no `unsafe` and no new dependency.
-- **Remove when:** std can signal a process group, or macbar takes a
-  dependency that wraps `killpg` safely.
-- **Check:** review
-- **Reviewed:** 2026-12-15
-
 ## WA-004: Macbar.app is signed ad hoc
 
 - **Kind:** requirement
