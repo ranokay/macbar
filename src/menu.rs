@@ -267,17 +267,17 @@ fn checkout(signals: &Signals) -> Vec<Entry> {
         Entry::Section("Checkout".to_owned()),
         Entry::Row(Row::read_only(
             "Not applied from HEAD",
-            "circle.and.line.horizontal",
+            "arrow.triangle.branch",
             head,
         )),
         Entry::Row(Row::read_only(
             "Not applied from main",
-            "circle.and.line.horizontal",
+            "arrow.triangle.merge",
             main,
         )),
         Entry::Row(Row::read_only(
             "Behind GitHub",
-            "circle.and.line.horizontal",
+            "icloud.and.arrow.down",
             behind,
         )),
         Entry::Row(Row::read_only(

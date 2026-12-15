@@ -229,17 +229,9 @@ fn all_clear_menu_lists_every_section_and_value() {
     assert!(diff.enabled);
 
     for (label, value, symbol) in [
-        (
-            "Not applied from HEAD",
-            "none",
-            "circle.and.line.horizontal",
-        ),
-        (
-            "Not applied from main",
-            "none",
-            "circle.and.line.horizontal",
-        ),
-        ("Behind GitHub", "up to date", "circle.and.line.horizontal"),
+        ("Not applied from HEAD", "none", "arrow.triangle.branch"),
+        ("Not applied from main", "none", "arrow.triangle.merge"),
+        ("Behind GitHub", "up to date", "icloud.and.arrow.down"),
         ("Uncommitted", "0 files", "square.and.pencil"),
         ("Disk free", "111 GiB", "internaldrive"),
         ("/nix store", "21.5G", "cylinder"),
