@@ -218,10 +218,3 @@ impl Signals {
 pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
-
-/// The rows failing now that were not failing at the last reading, in name
-/// order: each new breakage notifies once, and a row that recovers and fails
-/// again notifies again.
-pub fn newly_failing(before: &BTreeSet<String>, now: &BTreeSet<String>) -> Vec<String> {
-    now.difference(before).cloned().collect()
-}

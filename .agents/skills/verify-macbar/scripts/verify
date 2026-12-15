@@ -340,7 +340,7 @@ render() {
 		case "$kind:$scene" in
 		windows:settings-general) size=560x316 ;;
 		windows:settings-notifications) size=560x300 ;;
-		windows:settings-actions) size=560x360 ;;
+		windows:settings-actions) size=560x380 ;;
 		windows:about) size=360x356 ;;
 		*) size=1100x700 ;;
 		esac

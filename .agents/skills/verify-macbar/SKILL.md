@@ -56,7 +56,7 @@ mise run verify:macbar -- windows --out DIR
 mise run verify:macbar -- windows --out DIR --scene settings-actions --theme dark
 ```
 
-Renders the Settings tabs (`settings-general`, `settings-notifications`, `settings-actions`) and `about` headless from `tests/fixtures/settings.json` and the map status fixture through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`). Settings renders at `560x316` (General), `560x300` (Notifications) and `560x360` (Actions); About renders at `360x356`. The scenes are in [references/features/windows.md](references/features/windows.md).
+Renders the Settings tabs (`settings-general`, `settings-notifications`, `settings-actions`) and `about` headless from `tests/fixtures/settings.json` and the map status fixture through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`). Settings renders at `560x316` (General), `560x300` (Notifications) and `560x380` (Actions); About renders at `360x356`. The scenes are in [references/features/windows.md](references/features/windows.md).
 
 ## Evidence
 

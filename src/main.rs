@@ -112,7 +112,7 @@ fn main() -> ExitCode {
         let sender = sender.clone();
         let mac = mac.clone();
         Arc::new(move |action: Action| match action {
-            Action::Open(url) => open_url(url),
+            Action::Open(url) => open_background(OsString::from(url)),
             Action::Terminal { command, launch } => start_terminal(command, launch),
             Action::CheckNow => {
                 if sender.send(Message::CheckNow).is_err() {
@@ -448,8 +448,8 @@ fn show(
     if shown.light != Some(light) {
         status.set_icon(light);
     }
-    let local = clock::local_time(SystemTime::now());
-    for notice in notifier.observe(signals, local) {
+    let at = clock::local_time(SystemTime::now());
+    for notice in notifier.observe(signals, at) {
         post(notice.id, notice.title, &notice.body);
     }
     let entries = menu::build(signals, settings, SystemTime::now());
@@ -484,7 +484,7 @@ fn open_in_editor(
     app: Option<AppHandle<Window>>,
 ) -> io::Result<()> {
     let mut child = mac::spawn(
-        Process::new(editor.program())
+        Process::new(&editor.command)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null()),
@@ -505,18 +505,8 @@ fn open_in_editor(
     Ok(())
 }
 
-/// Opens a URL with `/usr/bin/open`.
-fn open_url(url: String) {
-    thread::spawn(move || {
-        if let Err(error) = open_with_system(OsStr::new(&url)) {
-            eprintln!("macbar: opening {url} failed: {error}");
-        }
-    });
-}
-
-/// Opens an About link or log file with `/usr/bin/open`.
-fn open_external(target: &OsStr) {
-    let target = target.to_os_string();
+/// Opens a URL, About link or log file with `/usr/bin/open`.
+fn open_background(target: OsString) {
     thread::spawn(move || {
         if let Err(error) = open_with_system(&target) {
             eprintln!(
@@ -525,6 +515,11 @@ fn open_external(target: &OsStr) {
             );
         }
     });
+}
+
+/// Opens an About link or log file with `/usr/bin/open`.
+fn open_external(target: &OsStr) {
+    open_background(target.to_os_string());
 }
 
 fn open_with_system(target: &OsStr) -> io::Result<()> {

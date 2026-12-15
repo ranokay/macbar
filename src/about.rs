@@ -21,7 +21,7 @@ pub fn release_url() -> String {
 }
 
 pub fn rune_rev() -> &'static str {
-    RUNE_REV.get(..7).unwrap_or(RUNE_REV)
+    short(RUNE_REV, 7)
 }
 
 /// The checkout as the About window shows it, with the home directory as `~`.
@@ -52,13 +52,13 @@ pub fn generation_text(status: Option<&Reading<Status>>) -> String {
             let revision = status
                 .revision
                 .as_deref()
-                .map(short_revision)
+                .map(|revision| short(revision, 7))
                 .unwrap_or("not recorded");
             format!("{generation} · {revision}")
         }
     }
 }
 
-fn short_revision(revision: &str) -> &str {
-    revision.get(..7).unwrap_or(revision)
+fn short(text: &str, len: usize) -> &str {
+    text.get(..len).unwrap_or(text)
 }

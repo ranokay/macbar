@@ -71,14 +71,15 @@ stays true. Turning a rule off stops its notifications.
 
 - `doctor_fails`: a doctor row starts failing (`fail`). One notification per
   newly failing set. Default: `true`.
-- `doctor_warns`: a doctor row starts warning (`warn`). The `session` row is
-  left to `login_waiting` instead. Default: `false`.
+- `doctor_warns`: a doctor row starts warning (`warn`). Default: `false`.
 - `update_passing`: an update PR's checks become `passing` after being seen
   `pending` or `failing` in an earlier reading. A PR first seen already passing
   is a baseline, not a transition; an unreadable `mac updates` keeps the last
   known checks. Default: `false`.
 - `login_waiting`: the doctor `session` row turns `warn`, meaning a setting
   waits for a logout and login. Default: `false`.
+  The `session` row is also a warning row: with both `doctor_warns` and
+  `login_waiting` on, its transition posts both notices.
 - `click_opens`: what clicking a notification opens: `"map"` (the Map, failing
   rows first) or `"menu"` (pops the menu bar item's menu open). Default:
   `"map"`.

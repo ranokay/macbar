@@ -15,7 +15,7 @@ A menu bar status item and a visual map of one Mac's nix-darwin configuration ([
 
 ## Non-goals
 
-- Changing the Mac or its configuration. macbar reads `mac … --json` and the settings file only; it never writes settings, applying goes through the `mac` CLI in a terminal, and editing goes through the declaring file ([dotfiles ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md)).
+- Changing the Mac or its configuration. macbar reads `mac … --json` and the settings file only; it never writes settings, applying goes through the `mac` CLI (normally in a terminal, or a declared `run` action), and editing goes through the declaring file ([dotfiles ADR 0020](https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md)).
 - Being a second source of truth: nothing macbar shows is stored or edited here; the settings file's format is documented in `docs/settings.md`.
 - Other Macs, other users, or other operating systems.
 

@@ -10,6 +10,7 @@ use rune::{Env, Runtime};
 
 static EDIT_CALL: Mutex<Option<(Editor, Vec<OsString>)>> = Mutex::new(None);
 static OPENED: Mutex<Vec<OsString>> = Mutex::new(Vec::new());
+static QUIET_OPENED: Mutex<Vec<OsString>> = Mutex::new(Vec::new());
 
 fn settings() -> Settings {
     Settings::parse(include_str!("fixtures/settings.json")).expect("settings fixture")
@@ -30,6 +31,13 @@ fn record_edit(
 
 fn record_external(target: &OsStr) {
     OPENED
+        .lock()
+        .expect("opened lock")
+        .push(target.to_os_string());
+}
+
+fn record_external_quiet(target: &OsStr) {
+    QUIET_OPENED
         .lock()
         .expect("opened lock")
         .push(target.to_os_string());
@@ -131,6 +139,7 @@ fn settings_shows_every_tab_read_only() {
         "mac doctor",
         "opens warp://tab_config/mac_apply?new_window=true",
         "runs /Applications/Rex.app/Contents/MacOS/rex run -- mac doctor",
+        "/etc/profiles/per-user/ranokay/bin/code",
     ] {
         assert!(has_text(&rt, expected), "missing {expected}");
     }
@@ -265,7 +274,7 @@ fn about_shows_the_facts_and_links_open_their_targets() {
 fn about_without_a_log_file_ignores_the_log_link() {
     let mut state = Window::new(PathBuf::from("/Users/me/dotfiles"), settings(), record_edit);
     state.page = Page::About;
-    state.open_external = record_external;
+    state.open_external = record_external_quiet;
     let mut rt = Runtime::new(
         state,
         window::view,
@@ -273,9 +282,9 @@ fn about_without_a_log_file_ignores_the_log_link() {
         Env::new(false, 1.0),
     );
     rt.frame(0.0);
-    OPENED.lock().expect("opened lock").clear();
+    QUIET_OPENED.lock().expect("opened lock").clear();
     press(&mut rt, "link:log");
-    assert!(OPENED.lock().expect("opened lock").is_empty());
+    assert!(QUIET_OPENED.lock().expect("opened lock").is_empty());
     assert!(has_text(&rt, "not read yet"), "no status reading yet");
 }
 

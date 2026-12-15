@@ -107,7 +107,7 @@ impl SettingsTab {
         match self {
             SettingsTab::General => (560.0, 316.0),
             SettingsTab::Notifications => (560.0, 300.0),
-            SettingsTab::Actions => (560.0, 360.0),
+            SettingsTab::Actions => (560.0, 380.0),
         }
     }
 }

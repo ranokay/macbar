@@ -1,7 +1,7 @@
 //! Headless renders of the Settings tabs and About over the fixtures:
 //! `cargo run --example windows -- --snap OUT.png --scene settings-general
 //! --theme dark --size 560x316 --settle`. Each scene has its own page size:
-//! general `560x316`, notifications `560x300`, actions `560x360`, about
+//! general `560x316`, notifications `560x300`, actions `560x380`, about
 //! `360x356`.
 
 use std::path::PathBuf;

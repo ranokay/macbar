@@ -19,13 +19,48 @@ const WARP_SUFFIX: &str = "?new_window=true";
 pub struct Settings {
     #[serde(deserialize_with = "de_declared_in")]
     pub declared_in: String,
+    #[serde(deserialize_with = "de_checks")]
     pub checks: Checks,
+    #[serde(deserialize_with = "de_notify")]
     pub notify: Notify,
     #[serde(deserialize_with = "de_terminal")]
     pub terminal: String,
+    #[serde(deserialize_with = "de_actions")]
     pub actions: Actions,
+    #[serde(deserialize_with = "de_editor")]
     pub editor: Editor,
+    #[serde(deserialize_with = "de_icon")]
     pub icon: IconStyle,
+}
+
+/// Prefixes an error with its field unless a nested error already names it.
+fn in_field<E: de::Error>(field: &str, err: E) -> E {
+    let message = err.to_string();
+    if message.starts_with(&format!("{field}:")) || message.starts_with(&format!("{field}.")) {
+        E::custom(message)
+    } else {
+        E::custom(format!("{field}: {message}"))
+    }
+}
+
+fn de_checks<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Checks, D::Error> {
+    Checks::deserialize(deserializer).map_err(|err| in_field("checks", err))
+}
+
+fn de_notify<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Notify, D::Error> {
+    Notify::deserialize(deserializer).map_err(|err| in_field("notify", err))
+}
+
+fn de_actions<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Actions, D::Error> {
+    Actions::deserialize(deserializer).map_err(|err| in_field("actions", err))
+}
+
+fn de_editor<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Editor, D::Error> {
+    Editor::deserialize(deserializer).map_err(|err| in_field("editor", err))
+}
+
+fn de_icon<'de, D: Deserializer<'de>>(deserializer: D) -> Result<IconStyle, D::Error> {
+    IconStyle::deserialize(deserializer).map_err(|err| in_field("icon", err))
 }
 
 impl Default for Settings {
@@ -109,16 +144,17 @@ impl MacMinutes {
 
 impl<'de> Deserialize<'de> for MacMinutes {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = u64::deserialize(deserializer)
-            .map_err(|err| de::Error::custom(format!("checks.mac_minutes: {err}")))?;
-        match value {
-            5 => Ok(MacMinutes::Five),
-            15 => Ok(MacMinutes::Fifteen),
-            30 => Ok(MacMinutes::Thirty),
-            other => Err(de::Error::custom(format!(
-                "checks.mac_minutes: expected 5, 15 or 30, got {other}"
-            ))),
-        }
+        closed_number(
+            deserializer,
+            "checks.mac_minutes",
+            "5, 15 or 30",
+            |value| match value {
+                5 => Some(MacMinutes::Five),
+                15 => Some(MacMinutes::Fifteen),
+                30 => Some(MacMinutes::Thirty),
+                _ => None,
+            },
+        )
     }
 }
 
@@ -152,28 +188,79 @@ impl GithubMinutes {
 
 impl<'de> Deserialize<'de> for GithubMinutes {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = u64::deserialize(deserializer)
-            .map_err(|err| de::Error::custom(format!("checks.github_minutes: {err}")))?;
-        match value {
-            15 => Ok(GithubMinutes::Fifteen),
-            30 => Ok(GithubMinutes::Thirty),
-            60 => Ok(GithubMinutes::Sixty),
-            other => Err(de::Error::custom(format!(
-                "checks.github_minutes: expected 15, 30 or 60, got {other}"
-            ))),
-        }
+        closed_number(
+            deserializer,
+            "checks.github_minutes",
+            "15, 30 or 60",
+            |value| match value {
+                15 => Some(GithubMinutes::Fifteen),
+                30 => Some(GithubMinutes::Thirty),
+                60 => Some(GithubMinutes::Sixty),
+                _ => None,
+            },
+        )
     }
+}
+
+fn closed_number<'de, D, T>(
+    deserializer: D,
+    field: &'static str,
+    expected: &'static str,
+    parse: fn(u64) -> Option<T>,
+) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = u64::deserialize(deserializer)
+        .map_err(|err| de::Error::custom(format!("{field}: {err}")))?;
+    parse(value)
+        .ok_or_else(|| de::Error::custom(format!("{field}: expected {expected}, got {value}")))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Notify {
+    #[serde(deserialize_with = "de_doctor_fails")]
     pub doctor_fails: bool,
+    #[serde(deserialize_with = "de_doctor_warns")]
     pub doctor_warns: bool,
+    #[serde(deserialize_with = "de_update_passing")]
     pub update_passing: bool,
+    #[serde(deserialize_with = "de_login_waiting")]
     pub login_waiting: bool,
     pub click_opens: ClickOpens,
+    #[serde(deserialize_with = "de_quiet_hours")]
     pub quiet_hours: Option<QuietHours>,
+}
+
+fn de_flag<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    field: &'static str,
+) -> Result<bool, D::Error> {
+    bool::deserialize(deserializer).map_err(|err| in_field(field, err))
+}
+
+fn de_doctor_fails<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    de_flag(deserializer, "notify.doctor_fails")
+}
+
+fn de_doctor_warns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    de_flag(deserializer, "notify.doctor_warns")
+}
+
+fn de_update_passing<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    de_flag(deserializer, "notify.update_passing")
+}
+
+fn de_login_waiting<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    de_flag(deserializer, "notify.login_waiting")
+}
+
+fn de_quiet_hours<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<QuietHours>, D::Error> {
+    Option::<QuietHours>::deserialize(deserializer)
+        .map_err(|err| in_field("notify.quiet_hours", err))
 }
 
 impl Default for Notify {
@@ -239,8 +326,11 @@ impl TimeOfDay {
         if bytes.len() != 5 || bytes[2] != b':' {
             return None;
         }
-        let hour = text[..2].parse().ok()?;
-        let minute = text[3..].parse().ok()?;
+        if ![0, 1, 3, 4].into_iter().all(|i| bytes[i].is_ascii_digit()) {
+            return None;
+        }
+        let hour = (bytes[0] - b'0') * 10 + (bytes[1] - b'0');
+        let minute = (bytes[3] - b'0') * 10 + (bytes[4] - b'0');
         TimeOfDay::new(hour, minute)
     }
 
@@ -280,37 +370,59 @@ impl QuietHours {
 
 impl<'de> Deserialize<'de> for QuietHours {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Raw {
-            #[serde(deserialize_with = "de_quiet_from")]
-            from: TimeOfDay,
-            #[serde(deserialize_with = "de_quiet_to")]
-            to: TimeOfDay,
+        struct QuietVisitor;
+
+        impl<'de> Visitor<'de> for QuietVisitor {
+            type Value = QuietHours;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "an object with `from` and `to` times")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<QuietHours, A::Error> {
+                let mut from = None;
+                let mut to = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "from" => {
+                            if from.is_some() {
+                                return Err(de::Error::custom("duplicate field `from`"));
+                            }
+                            let text = map
+                                .next_value::<String>()
+                                .map_err(|err| in_field("notify.quiet_hours.from", err))?;
+                            from = Some(quiet_time(&text, "notify.quiet_hours.from")?);
+                        }
+                        "to" => {
+                            if to.is_some() {
+                                return Err(de::Error::custom("duplicate field `to`"));
+                            }
+                            let text = map
+                                .next_value::<String>()
+                                .map_err(|err| in_field("notify.quiet_hours.to", err))?;
+                            to = Some(quiet_time(&text, "notify.quiet_hours.to")?);
+                        }
+                        other => {
+                            return Err(de::Error::custom(format!(
+                                "unknown field `{other}`, expected `from` or `to`"
+                            )));
+                        }
+                    }
+                }
+                let from = from.ok_or_else(|| de::Error::custom("missing field `from`"))?;
+                let to = to.ok_or_else(|| de::Error::custom("missing field `to`"))?;
+                Ok(QuietHours { from, to })
+            }
         }
-        let raw = Raw::deserialize(deserializer)
-            .map_err(|err| de::Error::custom(format!("notify.quiet_hours: {err}")))?;
-        Ok(QuietHours {
-            from: raw.from,
-            to: raw.to,
-        })
+
+        deserializer.deserialize_map(QuietVisitor)
     }
 }
 
-fn de_quiet_from<'de, D: Deserializer<'de>>(deserializer: D) -> Result<TimeOfDay, D::Error> {
-    let text = string(deserializer, "notify.quiet_hours.from")?;
-    TimeOfDay::parse(&text).ok_or_else(|| {
-        de::Error::custom(format!(
-            "notify.quiet_hours.from: expected HH:MM on a 24-hour clock, got {text:?}"
-        ))
-    })
-}
-
-fn de_quiet_to<'de, D: Deserializer<'de>>(deserializer: D) -> Result<TimeOfDay, D::Error> {
-    let text = string(deserializer, "notify.quiet_hours.to")?;
-    TimeOfDay::parse(&text).ok_or_else(|| {
-        de::Error::custom(format!(
-            "notify.quiet_hours.to: expected HH:MM on a 24-hour clock, got {text:?}"
+fn quiet_time<E: de::Error>(text: &str, field: &str) -> Result<TimeOfDay, E> {
+    TimeOfDay::parse(text).ok_or_else(|| {
+        E::custom(format!(
+            "{field}: expected HH:MM on a 24-hour clock, got {text:?}"
         ))
     })
 }
@@ -364,10 +476,6 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn program(&self) -> &Path {
-        &self.command
-    }
-
     /// How an error from the editor names the CLI: "VS Code's code" or "Zed".
     pub fn label_command(&self) -> String {
         match self.kind {
@@ -379,42 +487,67 @@ impl Editor {
 
 impl<'de> Deserialize<'de> for Editor {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Raw {
-            #[serde(deserialize_with = "de_editor_kind")]
-            kind: EditorKind,
-            #[serde(deserialize_with = "de_editor_command")]
-            command: PathBuf,
+        struct EditorVisitor;
+
+        impl<'de> Visitor<'de> for EditorVisitor {
+            type Value = Editor;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "an object with `kind` and `command`")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Editor, A::Error> {
+                let mut kind = None;
+                let mut command = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "kind" => {
+                            if kind.is_some() {
+                                return Err(de::Error::custom("duplicate field `kind`"));
+                            }
+                            let value = map
+                                .next_value::<String>()
+                                .map_err(|err| in_field("editor.kind", err))?;
+                            kind = Some(match value.as_str() {
+                                "vscode" => EditorKind::Vscode,
+                                "zed" => EditorKind::Zed,
+                                other => {
+                                    return Err(de::Error::custom(format!(
+                                        "editor.kind: expected \"vscode\" or \"zed\", got {other:?}"
+                                    )));
+                                }
+                            });
+                        }
+                        "command" => {
+                            if command.is_some() {
+                                return Err(de::Error::custom("duplicate field `command`"));
+                            }
+                            let path = map
+                                .next_value::<PathBuf>()
+                                .map_err(|err| in_field("editor.command", err))?;
+                            if !path.is_absolute() {
+                                return Err(de::Error::custom(format!(
+                                    "editor.command: expected an absolute path, got {path:?}"
+                                )));
+                            }
+                            command = Some(path);
+                        }
+                        other => {
+                            return Err(de::Error::custom(format!(
+                                "unknown field `{other}`, expected `kind` or `command`"
+                            )));
+                        }
+                    }
+                }
+                let kind = kind.ok_or_else(|| de::Error::custom("missing field `kind`"))?;
+                let command =
+                    command.ok_or_else(|| de::Error::custom("missing field `command`"))?;
+                Ok(Editor { kind, command })
+            }
         }
-        let raw = Raw::deserialize(deserializer)?;
-        Ok(Editor {
-            kind: raw.kind,
-            command: raw.command,
-        })
-    }
-}
 
-fn de_editor_kind<'de, D: Deserializer<'de>>(deserializer: D) -> Result<EditorKind, D::Error> {
-    match string(deserializer, "editor.kind")?.as_str() {
-        "vscode" => Ok(EditorKind::Vscode),
-        "zed" => Ok(EditorKind::Zed),
-        other => Err(de::Error::custom(format!(
-            "editor.kind: expected \"vscode\" or \"zed\", got {other:?}"
-        ))),
+        deserializer.deserialize_map(EditorVisitor)
     }
-}
-
-fn de_editor_command<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PathBuf, D::Error> {
-    let path = PathBuf::deserialize(deserializer)
-        .map_err(|err| de::Error::custom(format!("editor.command: {err}")))?;
-    if !path.is_absolute() {
-        return Err(de::Error::custom(format!(
-            "editor.command: expected an absolute path, got {:?}",
-            path
-        )));
-    }
-    Ok(path)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

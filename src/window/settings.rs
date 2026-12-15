@@ -194,17 +194,24 @@ fn notifications(window: &Window, mut form: El, k: &Kit) -> El {
 
 fn actions(window: &Window, mut form: El, k: &Kit) -> El {
     let settings = &window.settings;
+    let editor = col()
+        .gap(2.0)
+        .items_start()
+        .child(style::select(settings.editor.kind.label().to_owned(), k))
+        .child(
+            text(settings.editor.command.display().to_string())
+                .key("editor-command")
+                .font(DETAIL)
+                .color(ink3(k))
+                .wrap(),
+        );
     form = form
         .child(style::form_row(
             "Run commands in",
             style::select(settings.terminal.clone(), k),
             k,
         ))
-        .child(style::form_row(
-            "Open files in",
-            style::select(settings.editor.kind.label().to_owned(), k),
-            k,
-        ));
+        .child(style::form_row("Open files in", editor, k));
     for name in ActionName::ALL {
         let launch = settings.actions.get(name);
         let control = col()

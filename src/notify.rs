@@ -33,16 +33,16 @@ impl Notifier {
         }
     }
 
-    /// The notices to post for this reading at `local`. State always advances,
+    /// The notices to post for this reading at `at`. State always advances,
     /// even when quiet hours suppress every notice.
-    pub fn observe(&mut self, signals: &Signals, local: TimeOfDay) -> Vec<Notice> {
+    pub fn observe(&mut self, signals: &Signals, at: TimeOfDay) -> Vec<Notice> {
         let mut notices = Vec::new();
         self.observe_doctor(signals, &mut notices);
         self.observe_updates(signals, &mut notices);
         if self
             .config
             .quiet_hours
-            .is_some_and(|quiet| quiet.contains(local))
+            .is_some_and(|quiet| quiet.contains(at))
         {
             return Vec::new();
         }
@@ -58,13 +58,7 @@ impl Notifier {
             .map(|row| row.id.clone())
             .collect();
         let new_failing: Vec<String> = failing.difference(&self.failing).cloned().collect();
-        // The login-waiting rule owns the session row; a generic warning would
-        // only duplicate it.
-        let new_warning: Vec<String> = warning
-            .difference(&self.warning)
-            .filter(|id| id.as_str() != "session")
-            .cloned()
-            .collect();
+        let new_warning: Vec<String> = warning.difference(&self.warning).cloned().collect();
         let session_warning = warning.contains("session");
         let session_turned = session_warning && !self.session_warning;
         self.failing = failing;

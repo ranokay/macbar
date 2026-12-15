@@ -288,6 +288,60 @@ fn unknown_and_missing_fields_are_rejected() {
     let missing = r#"{"declared_in":"x"}"#;
     let error = Settings::parse(missing).expect_err("missing fields");
     assert!(error.contains("missing field"), "{error}");
+    invalid(
+        |v| {
+            v["notify"]["doctor_fails"] = json!(1);
+        },
+        "notify.doctor_fails",
+    );
+    invalid(
+        |v| {
+            v["notify"]["quiet_hours"]["from"] = json!(2200);
+        },
+        "notify.quiet_hours.from",
+    );
+    invalid(
+        |v| {
+            v["checks"] = json!(5);
+        },
+        "checks",
+    );
+    invalid(
+        |v| {
+            v["notify"] = json!(5);
+        },
+        "notify",
+    );
+    invalid(
+        |v| {
+            v["actions"] = json!(5);
+        },
+        "actions",
+    );
+    invalid(
+        |v| {
+            v["editor"] = json!(5);
+        },
+        "editor",
+    );
+    invalid(
+        |v| {
+            v["editor"]["kind"] = json!(5);
+        },
+        "editor.kind",
+    );
+    invalid(
+        |v| {
+            v["editor"]["command"] = json!("code");
+        },
+        "editor.command",
+    );
+    invalid(
+        |v| {
+            v["icon"] = json!(5);
+        },
+        "icon",
+    );
 }
 
 #[test]
@@ -329,7 +383,7 @@ fn time_of_day_parsing_is_strict() {
         assert!(TimeOfDay::parse(good).is_some(), "{good}");
     }
     for bad in [
-        "8:00", "24:00", "22:60", "22:0", "2200", "22:00 ", " 22:00", "-1:00",
+        "8:00", "24:00", "22:60", "22:0", "2200", "22:00 ", " 22:00", "-1:00", "+5:00", "05:+0",
     ] {
         assert!(TimeOfDay::parse(bad).is_none(), "{bad}");
     }

@@ -92,12 +92,9 @@ fn doctor_fails_notify_once_per_new_failing_set() {
 }
 
 #[test]
-fn doctor_warns_notifies_new_warnings_and_leaves_session_to_login() {
+fn doctor_warns_notifies_new_warnings_including_session() {
     let noon = time("12:00");
-    let mut notifier = Notifier::new(config(|notify| {
-        notify.doctor_warns = true;
-        notify.login_waiting = true;
-    }));
+    let mut notifier = Notifier::new(config(|notify| notify.doctor_warns = true));
     let taps = doctor(vec![row("taps", Verdict::Warn)]);
     let notices = notifier.observe(&taps, noon);
     assert_eq!(notices.len(), 1);
@@ -111,9 +108,8 @@ fn doctor_warns_notifies_new_warnings_and_leaves_session_to_login() {
         row("session", Verdict::Warn),
     ]);
     let notices = notifier.observe(&session, noon);
-    assert_eq!(notices.len(), 1, "warning does not duplicate login");
-    assert_eq!(notices[0].id, "macbar-login");
-    assert_eq!(notices[0].title, "Log out to finish");
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].id, "macbar-warning");
     assert_eq!(bodies(&notices), ["session: session detail"]);
     assert!(notifier.observe(&session, noon).is_empty());
 
@@ -135,6 +131,21 @@ fn doctor_warns_notifies_new_warnings_and_leaves_session_to_login() {
     assert!(notifier.observe(&clear, noon).is_empty());
     let again = notifier.observe(&taps, noon);
     assert_eq!(again[0].id, "macbar-warning");
+}
+
+#[test]
+fn doctor_warns_and_login_waiting_each_notify_the_session_row() {
+    let noon = time("12:00");
+    let mut notifier = Notifier::new(config(|notify| {
+        notify.doctor_warns = true;
+        notify.login_waiting = true;
+    }));
+    let session = doctor(vec![row("session", Verdict::Warn)]);
+    let notices = notifier.observe(&session, noon);
+    assert_eq!(notices.len(), 2);
+    assert_eq!(notices[0].id, "macbar-warning");
+    assert_eq!(notices[1].id, "macbar-login");
+    assert!(notifier.observe(&session, noon).is_empty());
 }
 
 #[test]
