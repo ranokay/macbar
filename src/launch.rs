@@ -36,7 +36,7 @@ pub fn open_in_editor(
         };
         eprintln!("macbar: {error}");
         if let Some(app) = app {
-            app.update_if(move |window, _| window.open_failed(&args, error));
+            app.update_if(move |window, tx| window.open_failed(&args, error, tx));
         }
     });
     Ok(())

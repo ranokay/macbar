@@ -4,6 +4,8 @@ use std::time::SystemTime;
 use crate::mac::{Failure, Reading};
 use crate::report::{Checks, DoctorRow, Status, Updates, Verdict};
 
+pub const SESSION: &str = "session";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Light {
     Problem,
@@ -148,7 +150,7 @@ impl Signals {
         let session_warning = self
             .findings()
             .iter()
-            .any(|row| row.status == Verdict::Warn && row.id == "session");
+            .any(|row| row.status == Verdict::Warn && row.id == SESSION);
         if session_warning {
             reasons.push("log out to finish".to_owned());
         }

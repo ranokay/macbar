@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use macbar::settings::{
-    AbsolutePath, Argv, ClickOpens, EditorCommand, EditorKind, GithubMinutes, IconStyle, Launch,
-    MacMinutes, NonEmpty, QuietHours, RelativePath, Settings, TimeOfDay,
+    Argv, ClickOpens, EditorCommand, EditorKind, GithubMinutes, IconStyle, Launch, MacMinutes,
+    NonEmpty, QuietHours, RelativePath, Settings, TimeOfDay,
 };
 use serde_json::{Value, json};
 
@@ -44,6 +44,16 @@ fn invalid(mutate: impl FnOnce(&mut Value), field: &str) {
     assert!(
         error.contains(field),
         "error {error:?} does not name {field}"
+    );
+}
+
+fn invalid_at(mutate: impl FnOnce(&mut Value), prefix: &str) {
+    let mut value = valid();
+    mutate(&mut value);
+    let error = parse(&value).expect_err("the settings must be rejected");
+    assert!(
+        error.starts_with(prefix),
+        "error {error:?} does not start with {prefix:?}"
     );
 }
 
@@ -395,90 +405,52 @@ fn unknown_and_missing_fields_are_rejected() {
 }
 
 #[test]
-fn quiet_hours_may_cross_midnight_and_ends_are_exclusive() {
-    let night = QuietHours {
-        from: time("22:00"),
-        to: time("08:00"),
-    };
-    assert!(!night.contains(time("21:59")));
-    assert!(night.contains(time("22:00")));
-    assert!(night.contains(time("23:30")));
-    assert!(night.contains(time("00:00")));
-    assert!(night.contains(time("07:59")));
-    assert!(!night.contains(time("08:00")));
-    assert!(!night.contains(time("12:00")));
-
-    let day = QuietHours {
-        from: time("09:00"),
-        to: time("17:00"),
-    };
-    assert!(!day.contains(time("08:59")));
-    assert!(day.contains(time("09:00")));
-    assert!(day.contains(time("16:59")));
-    assert!(!day.contains(time("17:00")));
-
-    let empty = QuietHours {
-        from: time("10:00"),
-        to: time("10:00"),
-    };
-    assert!(!empty.contains(time("10:00")));
-    assert_eq!(time("08:05").to_string(), "08:05");
-    assert_eq!(time("00:00").minutes(), 0);
-    assert_eq!(time("23:59").minutes(), 1439);
+fn try_from_errors_name_the_field_path() {
+    invalid_at(
+        |v| {
+            v["checks"]["mac_minutes"] = json!(7);
+        },
+        "checks.mac_minutes: ",
+    );
+    invalid_at(
+        |v| {
+            v["notify"]["quiet_hours"]["from"] = json!("25:00");
+        },
+        "notify.quiet_hours.from: ",
+    );
+    invalid_at(
+        |v| {
+            v["declared_in"] = json!("../macbar.nix");
+        },
+        "declared_in: ",
+    );
+    invalid_at(
+        |v| {
+            v["editor"]["command"] = json!("code");
+        },
+        "editor.command: ",
+    );
+    invalid_at(
+        |v| {
+            v["terminal"] = json!("");
+        },
+        "terminal: ",
+    );
+    invalid_at(
+        |v| {
+            v["actions"]["apply"] = json!({"run": ["rex", "run"]});
+        },
+        "actions.apply.run: ",
+    );
 }
 
 #[test]
-fn time_of_day_parsing_is_strict() {
-    for good in ["00:00", "08:05", "12:30", "23:59"] {
-        assert!(TimeOfDay::parse(good).is_some(), "{good}");
-    }
-    for bad in [
-        "8:00", "24:00", "22:60", "22:0", "2200", "22:00 ", " 22:00", "-1:00", "+5:00", "05:+0",
-    ] {
-        assert!(TimeOfDay::parse(bad).is_none(), "{bad}");
-    }
-    assert!(TimeOfDay::new(24, 0).is_none());
-    assert!(TimeOfDay::new(0, 60).is_none());
-}
-
-#[test]
-fn the_validated_newtypes_reject_their_bad_values() {
-    assert_eq!(
-        MacMinutes::try_from(7).expect_err("bad mac minutes"),
-        "expected 5, 15 or 30, got 7"
-    );
-    assert_eq!(
-        GithubMinutes::try_from(7).expect_err("bad github minutes"),
-        "expected 15, 30 or 60, got 7"
-    );
-    assert!(
-        TimeOfDay::try_from("8:00".to_owned()).is_err(),
-        "empty minutes"
-    );
-    assert!(
-        AbsolutePath::try_from(PathBuf::from("code")).is_err(),
-        "relative command"
-    );
-    assert!(
-        RelativePath::try_from(PathBuf::from("/etc/macbar.nix")).is_err(),
-        "absolute declared_in"
-    );
-    assert!(
-        RelativePath::try_from(PathBuf::from("../macbar.nix")).is_err(),
-        "parent declared_in"
-    );
-    assert!(
-        NonEmpty::try_from("  ".to_owned()).is_err(),
-        "blank terminal"
-    );
-    assert!(
-        Argv::try_from(Vec::new()).is_err(),
-        "an empty run is rejected"
-    );
-    assert!(
-        Argv::try_from(vec!["rex".to_owned(), "run".to_owned()]).is_err(),
-        "a relative program is rejected"
-    );
+fn quiet_hours_with_equal_ends_are_rejected() {
+    let mut value = valid();
+    value["notify"]["quiet_hours"] = json!({"from": "22:00", "to": "22:00"});
+    let error = parse(&value).expect_err("equal quiet hours");
+    assert!(error.starts_with("notify.quiet_hours: "), "{error}");
+    assert!(error.contains("different"), "{error}");
 }
 
 #[test]

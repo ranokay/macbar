@@ -86,10 +86,10 @@ menu_image() {
 commands() {
 	reply '"ok": true, "commands": [
     {"name": "commands", "destructive": false, "description": "List these commands"},
-    {"name": "doctor", "destructive": false, "description": "Report the macbar this skill started: pid, scenario, state, menu bar position, cua-driver permissions"},
+    {"name": "doctor", "destructive": false, "description": "Report the macbar this skill started: pid, scenario, settings, state, menu bar position, cua-driver permissions"},
     {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|map|live] [--bundle] [--settings PATH]"},
     {"name": "map", "destructive": false, "description": "Render the Map window headless from tests/fixtures/map, no desktop involved: map --out DIR [--scene NAME]... [--theme light|dark]..."},
-    {"name": "windows", "destructive": false, "description": "Render the Settings tabs and About headless from tests/fixtures/settings.json, no desktop involved: windows --out DIR [--scene NAME]... [--theme light|dark]..."},
+    {"name": "windows", "destructive": false, "description": "Render the Settings tabs and About headless from tests/fixtures/settings.json, no desktop involved: windows --out DIR [--settings PATH] [--scene NAME]... [--theme light|dark]..."},
     {"name": "open-menu", "destructive": true, "description": "Click the menu bar item through cua-driver so its native menu opens"},
     {"name": "open-submenu", "destructive": true, "description": "Click the row of the open menu whose text contains LABEL so its submenu opens: open-submenu LABEL"},
     {"name": "screenshot", "destructive": false, "description": "With a menu open, capture its windows alone; with none, crop the menu bar around the item: screenshot --out FILE"},
@@ -103,9 +103,12 @@ doctor() {
 	pid=$(running_pid) || refuse "no macbar started by this skill is running" "mise run verify:macbar -- launch --scenario todo"
 	local x y width height
 	read -r x y width height < <(position) || refuse "macbar has not logged its menu bar position yet" "mise run verify:macbar -- doctor"
-	local permissions
+	local permissions settings=null
 	permissions=$(cua-driver permissions status --json 2>/dev/null | yq -p=json -o=json -I=0 '{"accessibility": .accessibility, "screen_recording": .screen_recording}')
-	reply "\"ok\": true, \"pid\": $pid, \"scenario\": $(str "$(<"$state/scenario")"), \"binary\": $(str "$(<"$state/binary")"), \"state\": $(str "$(summary)"), \"position\": {\"x\": $x, \"y\": $y, \"width\": $width, \"height\": $height}, \"cua_driver\": $permissions, \"log\": $(str "$state/log")"
+	if [ -f "$state/settings" ]; then
+		settings=$(str "$(<"$state/settings")")
+	fi
+	reply "\"ok\": true, \"pid\": $pid, \"scenario\": $(str "$(<"$state/scenario")"), \"settings\": $settings, \"binary\": $(str "$(<"$state/binary")"), \"state\": $(str "$(summary)"), \"position\": {\"x\": $x, \"y\": $y, \"width\": $width, \"height\": $height}, \"cua_driver\": $permissions, \"log\": $(str "$state/log")"
 }
 
 launch() {
@@ -135,6 +138,10 @@ launch() {
 	*" $scenario "*) ;;
 	*) refuse "unknown scenario $scenario" "mise run verify:macbar -- launch --scenario todo" ;;
 	esac
+	if [ -n "$settings" ]; then
+		[ -f "$settings" ] || refuse "--settings $settings does not exist" "mise run verify:macbar -- launch --scenario todo --settings tests/fixtures/settings.json"
+		settings=$(cd "$(dirname "$settings")" && pwd)/$(basename "$settings")
+	fi
 	if [ "$dry" = true ]; then
 		reply "\"ok\": true, \"dry_run\": true, \"scenario\": $(str "$scenario"), \"bundle\": $bundle, \"settings\": $(str "$settings")"
 		return
@@ -160,6 +167,11 @@ launch() {
 	fi
 	printf '%s\n' "$scenario" >"$state/scenario"
 	printf '%s\n' "$binary" >"$state/binary"
+	if [ -n "$settings" ]; then
+		printf '%s\n' "$settings" >"$state/settings"
+	else
+		rm -f "$state/settings"
+	fi
 	if [ -n "$settings" ]; then
 		MACBAR_SCENARIO=$root/tests/fixtures/$scenario nohup "$binary" --mac "$mac" --checkout "$checkout" --settings "$settings" >"$state/log" 2>&1 &
 	else
@@ -283,7 +295,7 @@ menu_click() {
 render() {
 	local kind=$1 example_name=$2 sample=$3
 	shift 3
-	local out="" scenes="" themes="" dry=false
+	local out="" scenes="" themes="" settings="" dry=false
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--out)
@@ -307,6 +319,11 @@ render() {
 			esac
 			shift 2
 			;;
+		--settings)
+			[ "$kind" = windows ] || refuse "--settings is only for windows" "mise run verify:macbar -- $kind --out DIR"
+			settings=${2:?--settings needs a path}
+			shift 2
+			;;
 		--dry-run)
 			dry=true
 			shift
@@ -326,7 +343,7 @@ render() {
 		return
 	fi
 	cargo build --locked --manifest-path "$root/Cargo.toml" --example "$example_name" >&2
-	local example=$root/target/debug/examples/$example_name known scene theme file size renders="" count=0
+	local example=$root/target/debug/examples/$example_name known scene theme file renders="" count=0
 	known=$("$example" --list-scenes | paste -s -d ' ' -)
 	for scene in $scenes; do
 		case " $known " in
@@ -337,17 +354,18 @@ render() {
 	scenes=${scenes:-$known}
 	mkdir -p "$out"
 	for scene in $scenes; do
-		case "$kind:$scene" in
-		windows:settings-general) size=560x316 ;;
-		windows:settings-notifications) size=560x300 ;;
-		windows:settings-actions) size=560x380 ;;
-		windows:about) size=360x356 ;;
-		*) size=1100x700 ;;
-		esac
 		for theme in $themes; do
 			file=$out/$kind-$scene-$theme.png
-			"$example" --snap "$file" --scene "$scene" --theme "$theme" --size "$size" --settle >&2 ||
-				refuse "rendering $scene in $theme failed after $count renders" "cargo run --example $example_name -- --snap OUT.png --scene $scene --theme $theme"
+			local args=(--snap "$file" --scene "$scene" --theme "$theme")
+			local retry="cargo run --example $example_name -- --snap OUT.png --scene $scene --theme $theme"
+			if [ -n "$settings" ]; then
+				args+=(--settings "$settings")
+				retry="$retry --settings $(printf '%q' "$settings")"
+			fi
+			args+=(--settle)
+			retry="$retry --settle"
+			"$example" "${args[@]}" >&2 ||
+				refuse "rendering $scene in $theme failed after $count renders" "$retry"
 			renders="$renders${renders:+, }$(str "$file")"
 			count=$((count + 1))
 		done

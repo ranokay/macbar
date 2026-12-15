@@ -1,9 +1,9 @@
 //! Headless renders of the Settings tabs and About over the fixtures:
-//! `cargo run --example windows -- --snap OUT.png --scene settings-general
-//! --theme dark --size 560x316 --settle`. Each scene has its own page size:
-//! general `560x316`, notifications `560x300`, actions `560x380`, about
-//! `360x356`.
+//! `cargo run --example windows -- --snap OUT.png --scene about --theme dark
+//! --settle`. Each scene has its own page size; `--settings PATH` overrides
+//! the default `tests/fixtures/settings.json`.
 
+use std::fs;
 use std::path::PathBuf;
 
 use macbar::report::{DoctorRow, Status};
@@ -15,13 +15,38 @@ const SETTINGS: &str = include_str!("../tests/fixtures/settings.json");
 const STATUS: &str = include_str!("../tests/fixtures/map/status.json");
 const DOCTOR: &str = include_str!("../tests/fixtures/map/doctor.json");
 
+fn arg_value(flag: &str) -> Option<String> {
+    let mut args = std::env::args().skip(1);
+    let prefix = format!("{flag}=");
+    while let Some(arg) = args.next() {
+        if arg == flag {
+            return args.next();
+        }
+        if let Some(value) = arg.strip_prefix(&prefix) {
+            return Some(value.to_owned());
+        }
+    }
+    None
+}
+
+fn settings() -> Settings {
+    match arg_value("--settings") {
+        Some(path) => {
+            let text =
+                fs::read_to_string(&path).unwrap_or_else(|err| panic!("cannot read {path}: {err}"));
+            Settings::parse(&text).unwrap_or_else(|err| panic!("{path}: {err}"))
+        }
+        None => Settings::parse(SETTINGS).expect("settings fixture"),
+    }
+}
+
 fn init() -> Window {
-    let settings = Settings::parse(SETTINGS).expect("settings fixture");
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Users/me"));
-    let mut state = Window::new(home.join("dotfiles"), settings, |_, _, _| Ok(()));
-    state.log = Some(home.join("Library/Logs/macbar.log"));
+    let mut state = Window::new(
+        PathBuf::from("/Users/me/dotfiles"),
+        settings(),
+        |_, _, _| Ok(()),
+    );
+    state.log = Some(PathBuf::from("/Users/me/Library/Logs/macbar.log"));
     let status: Status = serde_json::from_str(STATUS).expect("status fixture");
     let doctor: Vec<DoctorRow> = serde_json::from_str(DOCTOR).expect("doctor fixture");
     state.set_signals(Some(Ok(status)), Some(Ok(doctor)));
@@ -44,17 +69,23 @@ const SCENES: &[Scene] = &[
     ("about", |state| state.page = Page::About),
 ];
 
+fn scene_size(scene: Option<&str>) -> (f32, f32) {
+    match scene {
+        Some("settings-notifications") => Page::Settings.size(SettingsTab::Notifications),
+        Some("settings-actions") => Page::Settings.size(SettingsTab::Actions),
+        Some("about") => Page::About.size(SettingsTab::General),
+        _ => Page::Settings.size(SettingsTab::General),
+    }
+}
+
 fn main() {
+    let scene = arg_value("--scene");
+    let size = scene_size(scene.as_deref());
     rune::App::new(AppSpec {
         scenes: SCENES,
-        min_size: Some(window::MIN_SIZE),
+        min_size: Some(size),
         on_key: Some(window::on_key),
-        ..AppSpec::new(
-            "Macbar",
-            Page::Settings.size(SettingsTab::General),
-            init,
-            window::view,
-        )
+        ..AppSpec::new("Macbar", size, init, window::view)
     })
     .chrome(rune::Chrome {
         full_size_content: true,

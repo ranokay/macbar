@@ -269,15 +269,39 @@ impl TryFrom<String> for TimeOfDay {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "QuietHoursSpec")]
 pub struct QuietHours {
     pub from: TimeOfDay,
     pub to: TimeOfDay,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuietHoursSpec {
+    from: TimeOfDay,
+    to: TimeOfDay,
+}
+
+impl TryFrom<QuietHoursSpec> for QuietHours {
+    type Error = String;
+
+    fn try_from(spec: QuietHoursSpec) -> Result<Self, String> {
+        if spec.from == spec.to {
+            return Err(format!(
+                "quiet hours must have different from and to times, got {}",
+                spec.from
+            ));
+        }
+        Ok(Self {
+            from: spec.from,
+            to: spec.to,
+        })
+    }
+}
+
 impl QuietHours {
     /// Whether `time` falls in `[from, to)`. A window whose end is before its
-    /// start crosses midnight; equal ends make an empty window.
+    /// start crosses midnight.
     pub fn contains(self, time: TimeOfDay) -> bool {
         let (from, to, now) = (self.from.minutes(), self.to.minutes(), time.minutes());
         if from < to {

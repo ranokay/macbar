@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::report::Checks;
 use crate::settings::{Notify, TimeOfDay};
-use crate::signals::{Signals, count};
+use crate::signals::{SESSION, Signals, count};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
@@ -49,10 +49,10 @@ impl Notifier {
         let new_failing: Vec<String> = failing.difference(&self.failing).cloned().collect();
         let new_warning: Vec<String> = warning
             .difference(&self.warning)
-            .filter(|id| !(self.config.login_waiting && id.as_str() == "session"))
+            .filter(|id| !(self.config.login_waiting && id.as_str() == SESSION))
             .cloned()
             .collect();
-        let session_turned = warning.contains("session") && !self.warning.contains("session");
+        let session_turned = warning.contains(SESSION) && !self.warning.contains(SESSION);
         self.failing = failing;
         self.warning = warning;
 
@@ -75,7 +75,7 @@ impl Notifier {
             ));
         }
         if self.config.login_waiting && session_turned {
-            let body = detail(signals, "session")
+            let body = detail(signals, SESSION)
                 .unwrap_or_else(|| "A setting waits for a logout and login.".to_owned());
             notices.push(Notice {
                 id: "macbar-login",

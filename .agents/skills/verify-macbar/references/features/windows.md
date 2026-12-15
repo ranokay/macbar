@@ -16,7 +16,7 @@ Settings… opens a read-only Rune window with three tabs. General shows the che
 
 Preconditions: none; headless renders open nothing on the desktop.
 
-- `windows --out DIR` renders `settings-general`, `settings-notifications`, `settings-actions` and `about` over `tests/fixtures/settings.json` and the map status fixture, light and dark through Rune's `--snap`.
+- `windows --out DIR` renders `settings-general`, `settings-notifications`, `settings-actions` and `about` over `tests/fixtures/settings.json` (or `--settings PATH`) and the map status fixture, light and dark through Rune's `--snap`.
 - The fixture settings exercise `open` and `run` actions, quiet hours and the optional log link; `tests/windows.rs` proves tab switching, Edit…, link targets and errors on a headless runtime.
 
 ## Gotchas

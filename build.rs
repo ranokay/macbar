@@ -38,25 +38,33 @@ fn main() {
             process::exit(1);
         }
     };
-    let Some(rev) = rune_rev(&lock) else {
-        eprintln!(
-            "build.rs: {} has no rune package source with a rev",
-            lock_path.display()
-        );
-        process::exit(1);
+    let rev = match rune_rev(&lock) {
+        Ok(rev) => rev,
+        Err(error) => {
+            eprintln!("build.rs: {}: {error}", lock_path.display());
+            process::exit(1);
+        }
     };
     println!("cargo:rustc-env=RUNE_REV={rev}");
 }
 
 /// Cargo exposes no dependency revision to a build script (WA-007), so read
 /// the `rev=` from the lock's `rune` package git source.
-fn rune_rev(lock: &Lockfile) -> Option<String> {
-    let source = lock
-        .package
-        .iter()
-        .find(|package| package.name == "rune")?
-        .source
-        .as_deref()?;
-    let (_, rest) = source.split_once("rev=")?;
-    Some(rest.split(['&', '#']).next()?.to_owned())
+fn rune_rev(lock: &Lockfile) -> Result<String, String> {
+    let Some(package) = lock.package.iter().find(|package| package.name == "rune") else {
+        return Err("has no rune package".to_owned());
+    };
+    let Some(source) = package.source.as_deref() else {
+        return Err("rune package has no source".to_owned());
+    };
+    let Some((_, rest)) = source.split_once("rev=") else {
+        return Err(format!("rune package source has no rev: {source}"));
+    };
+    let rev = rest.split(['&', '#']).next().unwrap_or(rest);
+    if rev.len() != 40 || !rev.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "rune package source has an invalid rev {rev:?}: {source}"
+        ));
+    }
+    Ok(rev.to_owned())
 }

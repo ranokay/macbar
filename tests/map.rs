@@ -470,8 +470,12 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
     let args = rt.state.last_opened.clone().expect("code ran");
     // As the thread waiting on `code` reports a non-zero exit.
     let failed = args.clone();
-    assert!(rt.update_if(move |window, _| {
-        window.open_failed(&failed, "VS Code's code failed: exit status: 1".to_owned())
+    assert!(rt.update_if(move |window, tx| {
+        window.open_failed(
+            &failed,
+            "VS Code's code failed: exit status: 1".to_owned(),
+            tx,
+        )
     }));
     rt.frame(0.1);
     assert!(rt.find("open-error").is_some(), "a late failure shows");
@@ -479,7 +483,7 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
     assert_eq!(rt.state.open_error, None, "another item starts clean");
     assert!(rt.find("open-error").is_none());
     assert!(
-        !rt.update_if(move |window, _| window.open_failed(&args, "late".to_owned())),
+        !rt.update_if(move |window, tx| window.open_failed(&args, "late".to_owned(), tx)),
         "a failure for an item no longer selected is dropped"
     );
     assert_eq!(rt.state.open_error, None);

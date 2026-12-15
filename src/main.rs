@@ -181,21 +181,26 @@ fn main() -> ExitCode {
 }
 
 fn path_arg(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<PathBuf, String> {
-    args.next()
-        .map(PathBuf::from)
-        .ok_or_else(|| format!("{flag} needs a path"))
+    let value = args.next().ok_or_else(|| format!("{flag} needs a path"))?;
+    if value.starts_with("--") {
+        return Err(format!("{flag} needs a path, got option {value}"));
+    }
+    Ok(PathBuf::from(value))
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Invocation, String> {
+    let args: Vec<String> = args.collect();
+    if args.iter().any(|arg| arg == "--version") {
+        return Ok(Invocation::Version);
+    }
     let mut program = None;
     let mut checkout = None;
     let mut log = None;
     let mut settings_path = None;
     let mut check_settings = None;
-    let mut args = args;
+    let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--version" => return Ok(Invocation::Version),
             "--mac" => program = Some(path_arg(&mut args, "--mac")?),
             "--checkout" => checkout = Some(path_arg(&mut args, "--checkout")?),
             "--log" => log = Some(path_arg(&mut args, "--log")?),

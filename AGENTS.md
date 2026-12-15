@@ -14,7 +14,7 @@ Profiles: universal, swift, apple
 - `mise run release -- vX.Y.Z`: builds `Macbar.app.zip` the way a release publishes it; it refuses a tag other than `v` and `Cargo.toml`'s version
 - `mise run verify:macbar -- <command>`: opens and captures the real menu, or renders the Map and the Settings/About pages headless (`map --out DIR`, `windows --out DIR`); see `.agents/skills/verify-macbar/SKILL.md`
 - `cargo run --example map -- --snap OUT.png --scene apps --theme dark --size 1100x700 --settle`: one headless render of the Map window over `tests/fixtures/map/`
-- `cargo run --example windows -- --snap OUT.png --scene settings-general --theme dark --size 560x316 --settle`: one headless render of a Settings tab or About over `tests/fixtures/settings.json` (About uses `360x356`)
+- `cargo run --example windows -- --snap OUT.png --scene settings-general --theme dark --settle`: one headless render of a Settings tab or About over `tests/fixtures/settings.json` (each scene uses its page size; `--settings PATH` overrides the fixture)
 - `scripts/bump-rune [rev]`: moves the Rune pin to `dev`'s head (or `rev`), rebuilds the patch list from Rune's, follows Rune's Rust release and runs `cargo update`; needs `rustup`
 
 ## Constraints

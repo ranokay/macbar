@@ -60,3 +60,39 @@ fn check_settings_needs_a_path() {
     assert!(stderr.contains("--check-settings needs a path"), "{stderr}");
     assert!(stderr.contains("docs/settings.md"), "{stderr}");
 }
+
+#[test]
+fn version_wins_anywhere_in_the_arguments() {
+    for args in [
+        vec!["--version"],
+        vec!["--bogus", "--version"],
+        vec!["--mac", "/bin/true", "--version"],
+        vec!["--version", "--bogus"],
+    ] {
+        let output = run(&args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).starts_with("macbar "),
+            "{args:?}: {output:?}"
+        );
+    }
+}
+
+#[test]
+fn path_arguments_refuse_another_flag() {
+    for flag in [
+        "--mac",
+        "--checkout",
+        "--log",
+        "--settings",
+        "--check-settings",
+    ] {
+        let output = run(&[flag, "--bogus"]);
+        assert_eq!(output.status.code(), Some(2), "{flag}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{flag} needs a path")),
+            "{flag}: {stderr}"
+        );
+    }
+}

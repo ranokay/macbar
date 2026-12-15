@@ -60,5 +60,7 @@ pub fn generation_text(status: Option<&Reading<Status>>) -> String {
 }
 
 fn short(text: &str, len: usize) -> &str {
-    text.get(..len).unwrap_or(text)
+    text.char_indices()
+        .nth(len)
+        .map_or(text, |(index, _)| &text[..index])
 }

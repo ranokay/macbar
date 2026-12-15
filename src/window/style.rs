@@ -159,6 +159,31 @@ pub fn button(label: &str, enabled: bool, k: &Kit) -> El {
     if enabled {
         base.hover_fill(fill2(k))
     } else {
-        base
+        base.disabled(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime, col};
+
+    #[test]
+    fn a_disabled_button_ignores_a_press_handler() {
+        fn view(_state: &bool, _: &mut Cx<bool>) -> El {
+            let k = Kit::neutral(false);
+            col().size(120.0, 60.0).child(
+                button("Log", false, &k)
+                    .key("button")
+                    .on_press(|state: &mut bool| *state = true),
+            )
+        }
+        let mut rt = Runtime::new(false, view, (120.0, 60.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("button").expect("button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        assert!(!rt.state, "a disabled button must not fire on_press");
     }
 }

@@ -56,7 +56,7 @@ mise run verify:macbar -- windows --out DIR
 mise run verify:macbar -- windows --out DIR --scene settings-actions --theme dark
 ```
 
-Renders the Settings tabs (`settings-general`, `settings-notifications`, `settings-actions`) and `about` headless from `tests/fixtures/settings.json` and the map status fixture through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`). Settings renders at `560x316` (General), `560x300` (Notifications) and `560x380` (Actions); About renders at `360x356`. The scenes are in [references/features/windows.md](references/features/windows.md).
+Renders the Settings tabs (`settings-general`, `settings-notifications`, `settings-actions`) and `about` headless from `tests/fixtures/settings.json` (or `--settings PATH`) and the map status fixture through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`). Each scene renders at its own page size: Settings at `560x316` (General), `560x300` (Notifications) and `560x380` (Actions); About at `360x356`. The scenes are in [references/features/windows.md](references/features/windows.md).
 
 ## Evidence
 
@@ -73,6 +73,6 @@ mise run verify:macbar -- stop
 
 ## Helpers
 
-- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else, except that only a real `map` run checks scene names, since listing them needs a build.
+- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else, except that only a real `map` or `windows` run checks scene names, since listing them needs a build.
 - `scripts/menu-image.swift find IMAGE LABEL | trim IMAGE OUT` finds a row's text in a capture and cuts a capture to its opaque pixels. It runs with `swift`, from the Xcode command line tools that cargo already links with; its first Vision call in a session takes about 30 seconds.
 - `scripts/fake-mac <status|doctor|updates|inventory> --json` answers from `$MACBAR_SCENARIO`, with the exit code in `<subcommand>.exit` and stderr in `<subcommand>.stderr`. To try a new state, add a scenario directory under `tests/fixtures/` and a test in `tests/menu.rs` for it.

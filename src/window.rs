@@ -35,6 +35,7 @@ pub type OpenExternal = fn(&OsStr);
 pub const SIZE: (f32, f32) = (1100.0, 700.0);
 pub const MIN_SIZE: (f32, f32) = (760.0, 460.0);
 pub const ABOUT_SIZE: (f32, f32) = (360.0, 356.0);
+const EDIT_ERROR_HEIGHT: f32 = 40.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -125,10 +126,14 @@ pub struct Window {
     pub selected: Option<String>,
     pub sidebar: PaneState,
     pub inspector: PaneState,
-    /// The editor arguments last run for the selected item or the settings file.
+    /// The editor arguments last run for the selected Map item.
     pub last_opened: Option<Vec<OsString>>,
-    /// Why that editor run failed, shown under the button that started it.
+    /// Why that editor run failed, shown under the Map's open button.
     pub open_error: Option<String>,
+    /// The editor arguments last run for the declaring settings file.
+    pub last_edit: Option<Vec<OsString>>,
+    /// Why editing the declaring file failed, shown under "Declared in dotfiles".
+    pub edit_error: Option<String>,
     pub open_file: OpenFile,
     pub open_external: OpenExternal,
     /// The running app, to hide the Dock icon again when the window closes.
@@ -156,6 +161,8 @@ impl Window {
             inspector: PaneState::new(340.0).range(260.0, 520.0),
             last_opened: None,
             open_error: None,
+            last_edit: None,
+            edit_error: None,
             open_file,
             open_external: ignore_external,
             app: None,
@@ -170,6 +177,7 @@ impl Window {
         self.page = page;
         if changed {
             self.clear_open_state();
+            self.clear_edit_state();
             self.apply_page_size(tx);
             tx.center_window();
         }
@@ -178,19 +186,30 @@ impl Window {
     pub fn show_tab(&mut self, tab: SettingsTab, tx: &mut Tx) {
         let changed = self.settings_tab != tab;
         if changed {
-            self.clear_open_state();
+            self.clear_edit_state();
         }
         self.settings_tab = tab;
         if changed && self.page == Page::Settings {
             self.apply_page_size(tx);
-            tx.center_window();
+        }
+    }
+
+    fn page_size(&self) -> (f32, f32) {
+        let (width, height) = self.page.size(self.settings_tab);
+        if self.page == Page::Settings && self.edit_error.is_some() {
+            (width, height + EDIT_ERROR_HEIGHT)
+        } else {
+            (width, height)
         }
     }
 
     fn apply_page_size(&self, tx: &mut Tx) {
-        let tab = self.settings_tab;
-        let size = self.page.size(tab);
-        tx.set_window_size_limits(Some(self.page.min_size(tab)), self.page.max_size(tab));
+        let size = self.page_size();
+        let (min, max) = match self.page {
+            Page::Map => (Some(MIN_SIZE), None),
+            Page::Settings | Page::About => (Some(size), Some(size)),
+        };
+        tx.set_window_size_limits(min, max);
         tx.resize_window_instant(size);
     }
 
@@ -243,6 +262,19 @@ impl Window {
         self.open_error = None;
     }
 
+    fn clear_edit_state(&mut self) {
+        self.last_edit = None;
+        self.edit_error = None;
+    }
+
+    fn set_edit_error(&mut self, error: Option<String>, tx: &mut Tx) {
+        let layout_changed = self.edit_error.is_none() != error.is_none();
+        self.edit_error = error;
+        if layout_changed && self.page == Page::Settings {
+            self.apply_page_size(tx);
+        }
+    }
+
     /// Shows a section's items, which ends a search.
     pub fn show_section(&mut self, section: Section) {
         self.section = section;
@@ -271,32 +303,41 @@ impl Window {
         else {
             return;
         };
-        self.run_editor(&editor, open.args);
+        self.open_error = (self.open_file)(&editor, &open.args, self.app.clone())
+            .err()
+            .map(|err| format!("{} did not start: {err}", editor.label_command()));
+        self.last_opened = Some(open.args);
     }
 
     /// Opens the dotfiles file that declares macbar's settings.
-    pub fn edit_declared(&mut self) {
+    pub fn edit_declared(&mut self, tx: &mut Tx) {
         let editor = self.settings.editor.clone();
         let path = self.checkout.join(self.settings.declared_in.as_path());
+        if !path.exists() {
+            self.last_edit = None;
+            self.set_edit_error(Some(format!("{} does not exist", path.display())), tx);
+            return;
+        }
         let args = place::file_args(path, None, &editor).args;
-        self.run_editor(&editor, args);
-    }
-
-    fn run_editor(&mut self, editor: &Editor, args: Vec<OsString>) {
-        self.open_error = (self.open_file)(editor, &args, self.app.clone())
+        let error = (self.open_file)(&editor, &args, self.app.clone())
             .err()
             .map(|err| format!("{} did not start: {err}", editor.label_command()));
-        self.last_opened = Some(args);
+        self.last_edit = Some(args);
+        self.set_edit_error(error, tx);
     }
 
     /// Records that the editor with `args` failed after it started. A failure
     /// for a file no longer shown is dropped; returns whether it was shown.
-    pub fn open_failed(&mut self, args: &[OsString], error: String) -> bool {
-        if self.last_opened.as_deref() != Some(args) {
-            return false;
+    pub fn open_failed(&mut self, args: &[OsString], error: String, tx: &mut Tx) -> bool {
+        if self.last_edit.as_deref() == Some(args) {
+            self.set_edit_error(Some(error), tx);
+            true
+        } else if self.last_opened.as_deref() == Some(args) {
+            self.open_error = Some(error);
+            true
+        } else {
+            false
         }
-        self.open_error = Some(error);
-        true
     }
 
     fn query(&self) -> &str {
@@ -322,7 +363,11 @@ pub fn quit_request(_: &mut Window, reason: QuitReason, tx: &mut Tx) -> QuitResp
     }
 }
 
-pub fn on_key(window: &mut Window, event: &KeyEvent, _: &mut Tx) -> bool {
+pub fn on_key(window: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.is_command('w') {
+        tx.close_window();
+        return true;
+    }
     if window.page != Page::Map {
         return false;
     }

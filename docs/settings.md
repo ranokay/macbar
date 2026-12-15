@@ -84,9 +84,9 @@ stays true. Turning a rule off stops its notifications.
   rows first) or `"menu"` (pops the menu bar item's menu open). Default:
   `"map"`.
 - `quiet_hours`: `null` or `{ "from": "HH:MM", "to": "HH:MM" }` in local time,
-  using a 24-hour clock. The window is `[from, to)` and may cross midnight; a
-  window whose `from` equals `to` is empty. Inside it none of the rules above
-  posts, and a transition seen during the window is not replayed afterwards.
+  using a 24-hour clock. The window is `[from, to)`, may cross midnight, and
+  `from` and `to` must differ. Inside it none of the rules above posts, and a
+  transition seen during the window is not replayed afterwards.
   A notice that answers a click, such as an action that could not start,
   still posts: someone is there to read it. Default: `null`.
 

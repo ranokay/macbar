@@ -98,4 +98,7 @@ fn the_generation_line_shows_generation_and_short_revision() {
     short.revision = Some("abc".to_owned());
     short.generation = Some("7".to_owned());
     assert_eq!(about::generation_text(Some(&Ok(short))), "7 · abc");
+    let mut unicode = status();
+    unicode.revision = Some("abc1234é".to_owned());
+    assert_eq!(about::generation_text(Some(&Ok(unicode))), "21 · abc1234");
 }

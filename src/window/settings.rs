@@ -119,35 +119,41 @@ fn general(window: &Window, mut form: El, k: &Kit) -> El {
         ));
     let edit = style::button("Edit…", true, k)
         .key("edit")
-        .on_press(|window: &mut Window| window.edit_declared());
-    let declared = row()
-        .gap(8.0)
-        .items_center()
-        .child(
-            text(settings.declared_in.to_string())
-                .font(k.ty.mono)
-                .color(ink(k))
-                .selectable(true),
-        )
-        .child(edit);
-    form = form.child(style::form_row("Declared in dotfiles", declared, k));
-    if let Some(error) = &window.open_error {
-        form = form.child(style::form_row(
-            "",
+        .on_press(|window: &mut Window, tx: &mut rune::Tx| window.edit_declared(tx));
+    let mut declared = col().w(CONTROL_WIDTH).gap(4.0).child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                text(settings.declared_in.to_string())
+                    .font(k.ty.mono)
+                    .color(ink(k))
+                    .selectable(true)
+                    .truncate()
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .child(edit),
+    );
+    if let Some(error) = &window.edit_error {
+        declared = declared.child(
             text(error.clone())
                 .key("edit-error")
                 .font(k.ty.small)
                 .color(k.c.danger.fg)
                 .wrap(),
-            k,
-        ));
+        );
     }
+    form = form.child(style::form_row("Declared in dotfiles", declared, k));
     form.child(style::form_row(
         "Checkout",
         text(about::checkout_display(&window.checkout))
             .font(k.ty.mono)
             .color(ink(k))
-            .selectable(true),
+            .selectable(true)
+            .truncate()
+            .max_w(CONTROL_WIDTH),
         k,
     ))
 }
@@ -162,6 +168,7 @@ fn notifications(window: &Window, mut form: El, k: &Kit) -> El {
     ];
     for (index, (label, on)) in toggles.into_iter().enumerate() {
         let control = row()
+            .w(CONTROL_WIDTH)
             .gap(8.0)
             .items_center()
             .child(style::toggle(on, k))
@@ -184,6 +191,7 @@ fn notifications(window: &Window, mut form: El, k: &Kit) -> El {
         None => text("Off").key("quiet-off").font(k.ty.ui).color(ink3(k)),
     };
     let control = row()
+        .w(CONTROL_WIDTH)
         .gap(8.0)
         .items_center()
         .child(style::toggle(notify.quiet_hours.is_some(), k))
