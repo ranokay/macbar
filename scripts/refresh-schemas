@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Copies the dotfiles' mac JSON schemas that macbar reads into tests/schemas
+# at one ranokay/dotfiles commit (REF, default main) and records that commit
+# in tests/schemas/SOURCE, so a contract change arrives as a reviewed diff.
+# Usage: scripts/refresh-schemas [REF]
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

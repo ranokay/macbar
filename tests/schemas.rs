@@ -1,18 +1,17 @@
+//! Every fixture that stands for `mac <command> --json` output must match the
+//! dotfiles schema for that command, copied into tests/schemas by
+//! scripts/refresh-schemas, so a fixture cannot drift from the real contract.
+
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-const EXEMPT: &[(&str, &str)] = &[
-    (
-        "tests/fixtures/settings.json",
-        "macbar's own settings file, not `mac … --json` output",
-    ),
-    (
-        "tests/fixtures/unknown/updates.json",
-        "failed `mac updates` run (exit 2 with stderr), never parsed by macbar",
-    ),
-];
+const EXEMPT: &[(&str, &str)] = &[(
+    "tests/fixtures/settings.json",
+    "macbar's own settings file, not `mac … --json` output",
+)];
 
 fn command_for(file_name: &str) -> Option<&'static str> {
     match file_name {
@@ -42,6 +41,17 @@ fn collect_json(dir: &Path, base: &Path, files: &mut Vec<(String, PathBuf)>) {
     }
 }
 
+/// The copied schema for `command`, compiled once per test run.
+fn validator(root: &Path, command: &str) -> jsonschema::Validator {
+    let schema_path = root.join(format!("tests/schemas/{command}.schema.json"));
+    let schema_text = fs::read_to_string(&schema_path)
+        .unwrap_or_else(|err| panic!("{}: {err}", schema_path.display()));
+    let schema: Value = serde_json::from_str(&schema_text)
+        .unwrap_or_else(|err| panic!("{}: {err}", schema_path.display()));
+    jsonschema::validator_for(&schema)
+        .unwrap_or_else(|err| panic!("{}: {err}", schema_path.display()))
+}
+
 #[test]
 fn every_fixture_matches_its_mac_schema() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -50,11 +60,12 @@ fn every_fixture_matches_its_mac_schema() {
     collect_json(&fixtures, root, &mut files);
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
+    let mut validators = HashMap::new();
     let mut failures = Vec::new();
     let mut seen_exempt = Vec::new();
     for (relative, path) in files {
         if let Some((name, reason)) = EXEMPT.iter().find(|(name, _)| *name == relative) {
-            assert!(!reason.is_empty());
+            assert!(!reason.is_empty(), "{name}: say why it is exempt");
             seen_exempt.push(*name);
             continue;
         }
@@ -73,13 +84,9 @@ fn every_fixture_matches_its_mac_schema() {
             continue;
         };
 
-        let schema_path = root.join(format!("tests/schemas/{command}.schema.json"));
-        let schema_text = fs::read_to_string(&schema_path)
-            .unwrap_or_else(|err| panic!("{}: {err}", schema_path.display()));
-        let schema: Value = serde_json::from_str(&schema_text)
-            .unwrap_or_else(|err| panic!("{}: {err}", schema_path.display()));
-        let validator = jsonschema::validator_for(&schema)
-            .unwrap_or_else(|err| panic!("{}: {err}", schema_path.display()));
+        let validator = validators
+            .entry(command)
+            .or_insert_with(|| validator(root, command));
 
         let text = fs::read_to_string(&path).unwrap_or_else(|err| panic!("{relative}: {err}"));
         let instance: Value = match serde_json::from_str(&text) {
