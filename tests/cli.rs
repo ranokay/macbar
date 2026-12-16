@@ -158,7 +158,7 @@ fn check_settings_needs_its_path_and_checkout_together() {
         assert_eq!(output.status.code(), Some(2), "{extra:?}: {output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("--check-settings cannot be combined"),
+            stderr.contains("--check-settings takes only --checkout"),
             "{extra:?}: {stderr}"
         );
     }

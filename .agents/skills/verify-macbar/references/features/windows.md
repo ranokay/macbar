@@ -16,7 +16,7 @@ Settings… (⌘,) opens a native window with two toolbar panes. General sets th
 ## Driving it with verify:macbar
 
 - `windows --out DIR` draws every scene over `tests/settings/`, light and dark. Nothing opens on the desktop.
-- `cargo test --test native_windows` presses the real controls: an edit reaches Rust as a whole document, and a control moves only when Rust answers. `tests/store.rs` covers saving.
+- `cargo test --test native_windows` presses the real controls: an edit reaches Rust with what the window showed, and a control moves only when Rust answers. `tests/store.rs` covers saving.
 - For the whole path, `launch --scenario todo --bundle`, open Settings… from the menu, change a control, and read `~/Library/Caches/macbar-verify/checkout/modules/home/macbar.json`.
 
 ## Gotchas

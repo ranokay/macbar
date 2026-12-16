@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The window's state. It only ever holds what Rust last sent: an edit goes
-/// out as a whole document, and the control moves when the answer comes back.
+/// out, and the control moves when the answer comes back.
 @Observable
 final class SettingsModel {
     private(set) var content: Content
@@ -12,7 +12,7 @@ final class SettingsModel {
 
     /// What the window reports to Rust.
     struct Events {
-        var change: (Preferences) -> Void
+        var change: (Edit) -> Void
         var openFile: () -> Void
         var openNotificationSettings: () -> Void
         var closed: () -> Void
@@ -50,7 +50,7 @@ final class SettingsModel {
             guard newValue != content.preferences[keyPath: path] else { return }
             var edited = content.preferences
             edited[keyPath: path] = newValue
-            events.change(edited)
+            events.change(Edit(from: content.preferences, to: edited))
         }
     }
 }

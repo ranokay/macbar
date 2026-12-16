@@ -17,8 +17,8 @@ func settingsInstall(
     closed: @escaping Event,
 ) {
     events = SettingsModel.Events(
-        change: { preferences in
-            if let json = encode(preferences) {
+        change: { edit in
+            if let json = encode(edit) {
                 json.withCString(change)
             }
         },
@@ -74,13 +74,13 @@ private func decode<Value: Decodable>(_: Value.Type, from json: UnsafePointer<CC
     }
 }
 
-private func encode(_ preferences: Preferences) -> String? {
+private func encode(_ edit: Edit) -> String? {
     let encoder = JSONEncoder()
     encoder.keyEncodingStrategy = .convertToSnakeCase
     do {
-        return try String(bytes: encoder.encode(preferences), encoding: .utf8)
+        return try String(bytes: encoder.encode(edit), encoding: .utf8)
     } catch {
-        report("the preferences could not be written: \(error)")
+        report("the edit could not be written: \(error)")
         return nil
     }
 }

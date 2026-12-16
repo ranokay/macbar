@@ -6,10 +6,9 @@
 use std::ffi::c_char;
 use std::path::Path;
 
-use objc2_foundation::NSURL;
 use serde::Serialize;
 
-use crate::{about, native};
+use crate::{about, launch, native};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct About {
@@ -39,10 +38,10 @@ impl About {
                 target: about::ADR_URL.to_owned(),
             },
         ];
-        if let Some(log) = log.and_then(file_url) {
+        if let Some(log) = log {
             links.push(Link {
                 title: "Log",
-                target: log,
+                target: format!("file://{}", launch::url_path(log)),
             });
         }
         About {
@@ -54,11 +53,6 @@ impl About {
             links,
         }
     }
-}
-
-/// Escapes what a URL cannot hold, such as a space.
-fn file_url(path: &Path) -> Option<String> {
-    Some(NSURL::from_file_path(path)?.absoluteString()?.to_string())
 }
 
 /// Opens the panel, or brings it to the front, from any thread.

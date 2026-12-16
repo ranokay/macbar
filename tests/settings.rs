@@ -665,6 +665,6 @@ fn an_editor_opens_a_path_at_a_line_it_can_tell_from_the_path() {
     let colon = Path::new("/Users/me/work:12/flake.nix");
     assert_eq!(
         zed.args(colon, Some(3)),
-        ["zed://file/Users/me/work:12/flake.nix"]
+        ["zed://file/Users/me/work%3A12/flake.nix"]
     );
 }

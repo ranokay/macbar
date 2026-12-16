@@ -225,7 +225,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Invocation, String> {
     }
     if let Some(declared) = check_settings {
         if program.is_some() || log.is_some() || settings_path.is_some() {
-            return Err("--check-settings cannot be combined with other arguments".to_owned());
+            return Err("--check-settings takes only --checkout".to_owned());
         }
         let checkout = checkout.ok_or("--check-settings needs --checkout <dotfiles checkout>")?;
         return Ok(Invocation::CheckSettings { declared, checkout });

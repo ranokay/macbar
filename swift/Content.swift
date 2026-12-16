@@ -59,6 +59,13 @@ struct Preferences: Codable, Equatable {
     }
 }
 
+/// An edit: what the window showed, and what it should become. Rust refuses it
+/// when the file says something else by then.
+struct Edit: Encodable {
+    var from: Preferences
+    var to: Preferences
+}
+
 /// `HH:MM` on a 24-hour clock, as a `DatePicker` reads and writes it.
 struct TimeOfDay: Codable, Equatable {
     var hour: Int

@@ -163,10 +163,20 @@ launch() {
 		checkout=$HOME/dotfiles
 	else
 		mac=$scripts/fake-mac
-		# Its own checkout, so the Settings window has a file to edit.
+		# Its own checkout, so the Settings window has a file to edit. Other
+		# declared settings may name another file, terminals and editors.
 		checkout=$state/checkout
-		mkdir -p "$checkout/modules/home"
-		cp "$root/tests/settings/preferences.json" "$checkout/modules/home/macbar.json"
+		local preferences=$checkout/modules/home/macbar.json fixture=$root/tests/settings/preferences.json
+		[ -z "$settings" ] || preferences=$checkout/$(yq -p=json -oy '.preferences' "$settings")
+		mkdir -p "$(dirname "$preferences")"
+		if [ -n "$settings" ]; then
+			DECLARED=$settings yq -p=json -o=json '
+				.terminal = (load(strenv(DECLARED)) | .terminals | keys | .[0])
+				| .editor = (load(strenv(DECLARED)) | .editors | keys | .[0])
+			' "$fixture" >"$preferences"
+		else
+			cp "$fixture" "$preferences"
+		fi
 	fi
 	printf '%s\n' "$scenario" >"$state/scenario"
 	printf '%s\n' "$binary" >"$state/binary"

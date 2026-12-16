@@ -1,6 +1,6 @@
 //! The Settings window from both sides: a press on its real controls reaches
-//! Rust as a whole preferences document, and a control moves only when Rust
-//! answers. Runs without the standard harness, on the main thread.
+//! Rust as an edit of what the window showed, and a control moves only when
+//! Rust answers. Runs without the standard harness, on the main thread.
 
 mod native;
 
@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use macbar::settings::Preferences;
+use macbar::settings::{Edit, Preferences};
 use macbar::settings_window::{self, Content, Handlers};
 use objc2::Message;
 use objc2::rc::Retained;
@@ -17,7 +17,7 @@ use objc2_app_kit::{
     NSView, NSWindow,
 };
 
-static EDITS: Mutex<Vec<Preferences>> = Mutex::new(Vec::new());
+static EDITS: Mutex<Vec<Edit>> = Mutex::new(Vec::new());
 static OPENED: AtomicUsize = AtomicUsize::new(0);
 static CLOSED: AtomicUsize = AtomicUsize::new(0);
 
@@ -28,7 +28,7 @@ fn main() {
     let app = native::start(unsafe { NSAppearanceNameAqua });
     settings_window::install(Handlers {
         change: Box::new(|json| {
-            let edit = Preferences::parse(json).expect("an edit is a whole document");
+            let edit = Edit::parse(json).expect("an edit");
             EDITS.lock().expect("edits").push(edit);
         }),
         open_file: Box::new(|| {
@@ -52,7 +52,11 @@ fn main() {
     click(&switches(&window)[1]);
     let mut warns = content.preferences.clone();
     warns.notify.doctor_warns = true;
-    assert_eq!(*EDITS.lock().expect("edits"), [warns.clone()]);
+    let edit = Edit {
+        from: content.preferences.clone(),
+        to: warns.clone(),
+    };
+    assert_eq!(*EDITS.lock().expect("edits"), [edit]);
     answer(&content, &warns);
     assert_eq!(
         states(&window),

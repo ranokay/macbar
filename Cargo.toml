@@ -49,12 +49,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSGeometry",
   "NSObject",
   "NSString",
-  "NSURL",
 ] }
+percent-encoding = "2"
 rune = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24", default-features = false }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"

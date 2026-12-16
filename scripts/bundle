@@ -6,6 +6,10 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$root/target/bundle}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+# Cargo looks for .cargo/config.toml from the directory it runs in.
+cd "$root"
 app=$out/Macbar.app
 version=$(cargo metadata --no-deps --format-version 1 --manifest-path "$root/Cargo.toml" |
 	yq -p json -r '.packages[] | select(.name == "macbar") | .version')

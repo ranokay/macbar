@@ -101,7 +101,8 @@ private struct Pane<Settings: View>: View {
                 NoticeForm(problem, symbol: "exclamationmark.triangle.fill") {
                     Button("Open File", action: model.openFile)
                 }
-            } else if let error = model.content.error {
+            }
+            if let error = model.content.error {
                 NoticeForm(error, symbol: "exclamationmark.triangle.fill") { EmptyView() }
             }
             Form { settings }

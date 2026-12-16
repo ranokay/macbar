@@ -1,6 +1,6 @@
 # Problem notification
 
-macbar posts "Your Mac needs attention" when a doctor row starts failing: one row names itself and its detail, several list their names. Each new failure posts once; a row that recovers and fails again posts again. `--settings` chooses whether doctor warnings, an update PR's checks turning passing, and the doctor `session` row turning warn also notify; only transitions notify, quiet hours suppress without replay, and a click opens the Map or the menu. A terminal action that cannot start posts "Could not start the command" with the `mac` command to run by hand. Only the bundled app can post; macOS asks for permission on the first launch.
+macbar posts "Your Mac needs attention" when a doctor row starts failing: one row names itself and its detail, several list their names. Each new failure posts once; a row that recovers and fails again posts again. Settings chooses whether doctor warnings, an update PR's checks turning passing, and the doctor `session` row turning warn also notify; only transitions notify, quiet hours suppress without replay, and a click opens the Map or the menu. A terminal action that cannot start posts "Could not start the command" with the `mac` command to run by hand. Only the bundled app can post; macOS asks for permission on the first launch.
 
 ## Sub-features
 

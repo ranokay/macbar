@@ -58,6 +58,15 @@ fn changed_preferences() -> String {
     value.to_string()
 }
 
+/// Edits what the store holds now, as a window that is up to date does.
+fn apply(store: &SettingsStore, to: &str) -> Result<(), String> {
+    apply_from(store, &store.current().preferences().to_json()?, to)
+}
+
+fn apply_from(store: &SettingsStore, from: &str, to: &str) -> Result<(), String> {
+    store.apply(&format!("{{\"from\": {from}, \"to\": {to}}}"))
+}
+
 fn checkout_with_preferences(name: &str, preferences: &str) -> (PathBuf, PathBuf, SettingsStore) {
     let root = scratch(name);
     let checkout = root.join("dotfiles");
@@ -114,9 +123,8 @@ fn a_missing_file_is_a_problem_until_it_appears() {
         "defaults are published at start"
     );
 
-    let error = store
-        .apply(&changed_preferences())
-        .expect_err("cannot apply while the file is missing");
+    let error =
+        apply(&store, &changed_preferences()).expect_err("cannot apply while the file is missing");
     assert!(error.contains("missing"), "{error}");
     assert!(!checkout.join("modules/home/macbar.json").exists());
 
@@ -225,7 +233,7 @@ fn apply_writes_the_exact_layout_and_keeps_permissions_and_no_temp_file() {
     assert_eq!(problem_of(&store), None);
 
     assert!(
-        store.apply(fixture()).is_ok(),
+        apply(&store, fixture()).is_ok(),
         "an edit equal to current preferences succeeds"
     );
     assert_eq!(
@@ -239,7 +247,7 @@ fn apply_writes_the_exact_layout_and_keeps_permissions_and_no_temp_file() {
         .expect("changed preferences")
         .to_json()
         .expect("json");
-    store.apply(&changed).expect("apply changed preferences");
+    apply(&store, &changed).expect("apply changed preferences");
     assert_eq!(fs::read_to_string(&path).expect("read"), expected);
     assert!(expected.ends_with("}\n"));
     let mode = fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
@@ -265,16 +273,20 @@ fn apply_refuses_invalid_documents_and_unknown_names_without_writing() {
         checkout_with_preferences("invalid-edit", "modules/home/macbar.json");
     let path = checkout.join("modules/home/macbar.json");
     let before = fs::read_to_string(&path).expect("read");
-    let error = store
-        .apply(&fixture().replace("\"mac_minutes\": 15", "\"mac_minutes\": 10"))
-        .expect_err("invalid edit");
+    let error = apply(
+        &store,
+        &fixture().replace("\"mac_minutes\": 15", "\"mac_minutes\": 10"),
+    )
+    .expect_err("invalid edit");
     assert!(error.contains("checks.mac_minutes"), "{error}");
-    let error = store
-        .apply(&fixture().replace("\"terminal\": \"Warp\"", "\"terminal\": \"iTerm\""))
-        .expect_err("unknown terminal");
+    let error = apply(
+        &store,
+        &fixture().replace("\"terminal\": \"Warp\"", "\"terminal\": \"iTerm\""),
+    )
+    .expect_err("unknown terminal");
     assert!(error.contains("terminal"), "{error}");
     assert!(error.contains("iTerm"), "{error}");
-    assert!(store.apply("not json").is_err());
+    assert!(apply(&store, "not json").is_err());
     assert_eq!(fs::read_to_string(&path).expect("read"), before);
     assert_eq!(
         store.current().preferences().to_json().as_deref(),
@@ -293,7 +305,7 @@ fn an_external_edit_race_is_reread_and_never_overwritten() {
     fs::write(&path, &external).expect("external edit");
 
     let edit = changed_preferences();
-    let error = store.apply(&edit).expect_err("external change race");
+    let error = apply(&store, &edit).expect_err("external change race");
     assert!(error.contains("had changed"), "{error}");
     assert!(error.contains("Try again"), "{error}");
     assert_eq!(
@@ -310,7 +322,7 @@ fn an_external_edit_race_is_reread_and_never_overwritten() {
     );
     assert_eq!(problem_of(&store), None);
 
-    store.apply(&edit).expect("trying again saves the edit");
+    apply(&store, &edit).expect("trying again saves the edit");
     let expected = Preferences::parse(&edit)
         .expect("edit")
         .to_json()
@@ -325,6 +337,23 @@ fn an_external_edit_race_is_reread_and_never_overwritten() {
 }
 
 #[test]
+fn an_edit_of_settings_shown_before_they_changed_is_refused() {
+    let (root, checkout, store) = checkout_with_preferences("stale", "modules/home/macbar.json");
+    let path = checkout.join("modules/home/macbar.json");
+    let external = fixture().replace("\"terminal\": \"Warp\"", "\"terminal\": \"Terminal\"");
+    fs::write(&path, &external).expect("external edit");
+    assert!(store.reread());
+
+    // The window has not been brought up to date yet.
+    let icon = fixture().replace("\"icon\": \"template\"", "\"icon\": \"colour\"");
+    let error = apply_from(&store, fixture(), &icon).expect_err("a stale edit");
+    assert!(error.contains("Try again"), "{error}");
+    assert_eq!(fs::read_to_string(&path).expect("read"), external);
+    assert_eq!(store.current().terminal_name(), "Terminal");
+    fs::remove_dir_all(root).expect("clean up");
+}
+
+#[test]
 fn apply_refuses_to_replace_a_file_it_could_not_read() {
     let root = scratch("problem-edit");
     let checkout = root.join("dotfiles");
@@ -334,7 +363,7 @@ fn apply_refuses_to_replace_a_file_it_could_not_read() {
     fs::write(&path, invalid).expect("invalid preferences");
     let store = SettingsStore::new(&checkout, declared()).expect("store");
     let problem = problem_of(&store).expect("problem");
-    let error = store.apply(&changed_preferences()).expect_err("refused");
+    let error = apply(&store, &changed_preferences()).expect_err("refused");
     assert!(error.contains(&problem), "{error}");
     assert_eq!(fs::read_to_string(&path).expect("read"), invalid);
     assert_eq!(
@@ -355,7 +384,7 @@ fn a_write_failure_in_an_unwritable_directory_keeps_the_old_settings() {
     assert_eq!(problem_of(&store), None);
     fs::set_permissions(&checkout, fs::Permissions::from_mode(0o555)).expect("read-only dir");
 
-    let result = store.apply(&changed_preferences());
+    let result = apply(&store, &changed_preferences());
     let entries: Vec<String> = fs::read_dir(&checkout)
         .expect("read dir")
         .map(|entry| {
@@ -399,7 +428,7 @@ fn apply_follows_a_symlink_and_preserves_the_target_permissions() {
         .expect("changed")
         .to_json()
         .expect("json");
-    store.apply(&changed).expect("apply through symlink");
+    apply(&store, &changed).expect("apply through symlink");
 
     assert!(
         fs::symlink_metadata(&link)

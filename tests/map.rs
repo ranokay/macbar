@@ -362,7 +362,7 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
             zed
         ),
         Some(vec![OsString::from(
-            "zed://file/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
+            "zed://file/Users/me/my%20dotfiles/modules/darwin/homebrew.nix:105"
         )])
     );
 }
@@ -400,15 +400,17 @@ fn the_window_shows_a_section_selects_an_item_and_opens_its_file() {
     assert!(rt.find("finding").is_some(), "the brew finding shows");
     press(&mut rt, "open");
     assert_eq!(
-        rt.state.last_opened,
-        Some(vec![
-            OsString::from("-n"),
-            OsString::from("-b"),
-            OsString::from("com.microsoft.VSCode"),
-            OsString::from("--args"),
-            OsString::from("--goto"),
-            OsString::from("/Users/me/dotfiles/modules/darwin/homebrew.nix:105")
-        ])
+        rt.state.last_opened.as_deref(),
+        Some(
+            &[
+                OsString::from("-n"),
+                OsString::from("-b"),
+                OsString::from("com.microsoft.VSCode"),
+                OsString::from("--args"),
+                OsString::from("--goto"),
+                OsString::from("/Users/me/dotfiles/modules/darwin/homebrew.nix:105")
+            ][..]
+        )
     );
 }
 
@@ -466,7 +468,18 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
     press(&mut rt, "section:apps");
     press(&mut rt, "item:app:cask:zed");
     press(&mut rt, "open");
-    let args = rt.state.last_opened.clone().expect("code ran");
+    let first = rt.state.last_opened.clone().expect("code ran");
+    press(&mut rt, "open");
+    let args = rt.state.last_opened.clone().expect("code ran again");
+    assert_eq!(first, args);
+    rt.update_if(|window, _| {
+        window.open_error = None;
+        true
+    });
+    assert!(
+        !rt.update_if(move |window, _| window.open_failed(&first, "late".to_owned())),
+        "a failure of an earlier click is dropped"
+    );
     // As the thread waiting on `code` reports a non-zero exit.
     let failed = args.clone();
     assert!(rt.update_if(move |window, _| window.open_failed(&failed, "late".to_owned())));
@@ -572,9 +585,11 @@ fn the_map_button_and_open_follow_the_current_store_editor() {
         "the button names the current editor"
     );
 
-    let edit = include_str!("settings/preferences.json")
-        .replace("\"editor\": \"VS Code\"", "\"editor\": \"Zed\"");
-    store.apply(&edit).expect("the edit is saved");
+    let from = include_str!("settings/preferences.json");
+    let to = from.replace("\"editor\": \"VS Code\"", "\"editor\": \"Zed\"");
+    store
+        .apply(&format!("{{\"from\": {from}, \"to\": {to}}}"))
+        .expect("the edit is saved");
     assert!(rt.update_if(|window, _| window.has_shown()));
     rt.frame(0.1);
     assert!(
@@ -585,11 +600,13 @@ fn the_map_button_and_open_follow_the_current_store_editor() {
     );
     press(&mut rt, "open");
     assert_eq!(
-        rt.state.last_opened,
-        Some(vec![OsString::from(format!(
-            "zed://file{}/modules/darwin/homebrew.nix:105",
-            checkout.display()
-        ))])
+        rt.state.last_opened.as_deref(),
+        Some(
+            &[OsString::from(format!(
+                "zed://file{}/modules/darwin/homebrew.nix:105",
+                checkout.display()
+            ))][..]
+        )
     );
     fs::remove_dir_all(root).expect("clean up");
 }

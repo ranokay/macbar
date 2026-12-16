@@ -2,9 +2,12 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
+
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_encode};
 
 use crate::mac;
 use crate::settings::{Editor, Launch};
@@ -39,6 +42,17 @@ pub fn open_in_editor(
         failed(error);
     });
     Ok(())
+}
+
+/// A path as a URL holds it: what could end or change the URL is escaped.
+pub fn url_path(path: &Path) -> String {
+    const KEPT: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'/')
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    percent_encode(path.as_os_str().as_bytes(), KEPT).to_string()
 }
 
 /// Opens a URL with `/usr/bin/open` in the background.

@@ -6,9 +6,12 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 use tempfile::NamedTempFile;
 
-use crate::settings::{Declared, Preferences, Settings};
+use crate::settings::{Declared, Edit, Preferences, Settings};
+
+const CHANGED: &str = "Not saved: the file had changed. Try again.";
 
 /// Shared live settings; a clone is the same store.
 #[derive(Clone)]
@@ -84,26 +87,30 @@ impl SettingsStore {
         true
     }
 
-    /// Checks an edit and saves it. One that changes nothing writes nothing,
-    /// and a file that changed since it was read is read, not replaced.
+    /// Checks an [`Edit`] and saves it. One that changes nothing writes
+    /// nothing, and one made before the file changed is refused, so neither
+    /// the window nor an editor undoes what the other saved.
     pub fn apply(&self, edit: &str) -> Result<(), String> {
         let mut live = self.live();
         if let Some(problem) = &live.problem {
             return Err(format!("Not saved: {problem}."));
         }
-        let settings = Preferences::parse(edit)
-            .and_then(|edit| Settings::new(live.settings.declared().clone(), edit))
-            .map_err(|err| format!("Not saved: {err}."))?;
-        let file = read(&self.path);
-        if live.file != file {
-            live.take(file, &self.path);
-            return Err("Not saved: the file had changed. Try again.".to_owned());
+        let not_saved = |err| format!("Not saved: {err}.");
+        let edit = Edit::parse(edit).map_err(not_saved)?;
+        let settings =
+            Settings::new(live.settings.declared().clone(), edit.to).map_err(not_saved)?;
+        if edit.from != *live.settings.preferences() {
+            return Err(CHANGED.to_owned());
         }
         if settings == *live.settings {
             return Ok(());
         }
         let text = settings.preferences().to_json()?;
-        replace(&self.path, &text).map_err(|err| format!("Not saved: {err}."))?;
+        let old = live.file.clone().map_err(not_saved)?;
+        if !replace(&self.path, &old, &text).map_err(|err| not_saved(err.to_string()))? {
+            live.take(read(&self.path), &self.path);
+            return Err(CHANGED.to_owned());
+        }
         live.settings = Arc::new(settings);
         live.file = Ok(text);
         Ok(())
@@ -140,9 +147,11 @@ fn read(path: &Path) -> Contents {
     })
 }
 
-/// Replaces the file in one step, so nothing reads half of it. It keeps its
-/// permissions, and a symlink to it stays one.
-fn replace(path: &Path, text: &str) -> io::Result<()> {
+/// Replaces the file if it still says `old`; false when it does not. The new
+/// file and the old one trade places in one step, so nothing reads half a file
+/// and an edit saved at the last moment is found and put back. The file keeps
+/// its permissions, and a symlink to it stays one.
+fn replace(path: &Path, old: &str, text: &str) -> io::Result<bool> {
     let path: PathBuf = path.canonicalize()?;
     let directory = path.parent().unwrap_or(Path::new("/"));
     let mut new = NamedTempFile::new_in(directory)?;
@@ -150,6 +159,15 @@ fn replace(path: &Path, text: &str) -> io::Result<()> {
     new.as_file()
         .set_permissions(fs::metadata(&path)?.permissions())?;
     new.as_file().sync_all()?;
-    new.persist(&path)?;
-    Ok(())
+    swap(new.path(), &path)?;
+    // The temporary name, deleted on return, now holds the file that was there.
+    let replaced = fs::read(new.path()).is_ok_and(|was| was == old.as_bytes());
+    if !replaced {
+        swap(new.path(), &path)?;
+    }
+    Ok(replaced)
+}
+
+fn swap(one: &Path, other: &Path) -> io::Result<()> {
+    Ok(renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?)
 }

@@ -3,9 +3,9 @@
 //! module is the only Rust that knows about it.
 //!
 //! The window owns no state. It shows the [`Content`] it was last given and
-//! reports each edit as a whole preferences document; whoever handles the edit
-//! answers with [`update`], which either carries the accepted value or puts
-//! the old one back with the reason.
+//! reports each edit as the preferences it showed and what they should become;
+//! whoever handles the edit answers with [`update`], which either carries the
+//! accepted value or puts the old one back with the reason.
 
 use std::ffi::{CStr, c_char};
 use std::sync::OnceLock;
@@ -49,7 +49,7 @@ impl App {
 
 /// What the window reports, always on the main thread.
 pub struct Handlers {
-    /// An edit: the whole preferences document as JSON.
+    /// An edit, as the JSON of [`crate::settings::Edit`].
     pub change: Box<dyn Fn(&str) + Send + Sync>,
     /// Open the preferences file in the chosen editor.
     pub open_file: Box<dyn Fn() + Send + Sync>,

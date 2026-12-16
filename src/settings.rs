@@ -3,14 +3,16 @@
 //! file in the dotfiles checkout that the Settings window reads and writes.
 
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 
+use crate::launch::url_path;
 use crate::menu::ActionName;
 
 mod defaults;
@@ -111,17 +113,12 @@ impl Editor {
     /// path holding a colon opens without it, since the editor would read the
     /// colon as the start of a line number.
     pub fn args(&self, path: &Path, line: Option<u64>) -> Vec<OsString> {
-        let mut target = path.as_os_str().to_os_string();
-        if !target.as_encoded_bytes().contains(&b':')
-            && let Some(line) = line
-        {
-            target.push(format!(":{line}"));
-        }
+        let line = line.filter(|_| !path.as_os_str().as_bytes().contains(&b':'));
         self.run
             .0
             .args
             .iter()
-            .map(|argument| with_file(argument, &target))
+            .map(|argument| with_file(argument, path, line))
             .collect()
     }
 }
@@ -147,12 +144,19 @@ impl TryFrom<Vec<String>> for EditorRun {
     }
 }
 
-fn with_file(argument: &str, target: &OsStr) -> OsString {
+fn with_file(argument: &str, path: &Path, line: Option<u64>) -> OsString {
     let Some((before, after)) = argument.split_once(FILE) else {
         return argument.into();
     };
     let mut expanded = OsString::from(before);
-    expanded.push(target);
+    if before.contains("://") {
+        expanded.push(url_path(path));
+    } else {
+        expanded.push(path);
+    }
+    if let Some(line) = line {
+        expanded.push(format!(":{line}"));
+    }
     expanded.push(after);
     expanded
 }
@@ -183,6 +187,21 @@ impl Preferences {
         serde_json::to_string_pretty(self)
             .map(|json| json + "\n")
             .map_err(|err| err.to_string())
+    }
+}
+
+/// An edit made in the Settings window: the preferences it showed, and what
+/// they should become.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edit {
+    pub from: Preferences,
+    pub to: Preferences,
+}
+
+impl Edit {
+    pub fn parse(text: &str) -> Result<Edit, String> {
+        parse_strict(text)
     }
 }
 

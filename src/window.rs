@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use rune::{AppHandle, Cx, El, KeyEvent, QuitReason, QuitResponse, TextEdit, Tx};
 use rune_kit::shell::{self, PaneState};
@@ -41,8 +42,9 @@ pub struct Window {
     pub selected: Option<String>,
     pub sidebar: PaneState,
     pub inspector: PaneState,
-    /// The editor arguments last run for the selected Map item.
-    pub last_opened: Option<Vec<OsString>>,
+    /// The editor arguments last run for the selected Map item, each click's
+    /// its own.
+    pub last_opened: Option<Arc<[OsString]>>,
     /// Why that editor run failed, shown under the Map's open button.
     pub open_error: Option<String>,
     pub open_file: OpenFile,
@@ -163,8 +165,9 @@ impl Window {
         else {
             return;
         };
+        let args: Arc<[OsString]> = args.into();
         let app = self.app.clone();
-        let opened = args.clone();
+        let opened = Arc::clone(&args);
         let failed: Failed = Box::new(move |error| {
             if let Some(app) = app {
                 app.update_if(move |window, _| window.open_failed(&opened, error));
@@ -174,15 +177,16 @@ impl Window {
         self.last_opened = Some(args);
     }
 
-    /// Records that the editor with `args` failed after it started. A failure
-    /// for a file no longer shown is dropped; returns whether it was shown.
-    pub fn open_failed(&mut self, args: &[OsString], error: String) -> bool {
-        if self.last_opened.as_deref() == Some(args) {
+    /// Records that the editor started with `args` failed later. Only the last
+    /// click counts, so `args` has to be that click's own, not just equal;
+    /// returns whether the failure was shown.
+    pub fn open_failed(&mut self, args: &Arc<[OsString]>, error: String) -> bool {
+        let last = self.last_opened.as_ref();
+        let shown = last.is_some_and(|last| Arc::ptr_eq(last, args));
+        if shown {
             self.open_error = Some(error);
-            true
-        } else {
-            false
         }
+        shown
     }
 
     pub fn act(&self, action: Action) {
