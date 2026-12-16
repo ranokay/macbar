@@ -6,9 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use macbar::launch::OpenFile;
 use macbar::settings::{ClickOpens, IconStyle, Preferences};
 use macbar::settings_window::{self, Pane, SettingsWindow};
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use macbar::store::SettingsStore;
+use rune::{Env, HourCycle, Key, KeyEvent, Mods, Runtime};
 use tempfile::TempDir;
 
 mod fixture;
@@ -16,6 +18,7 @@ mod fixture;
 /// The window over a checkout of its own, as the app runs it.
 struct Harness {
     rt: Runtime<SettingsWindow>,
+    store: SettingsStore,
     home: TempDir,
     changes: Arc<AtomicUsize>,
     now: f64,
@@ -23,13 +26,13 @@ struct Harness {
 
 impl Harness {
     fn new() -> Harness {
-        Harness::over(fixture::PREFERENCES)
+        Harness::over(fixture::PREFERENCES, |_, _, _, _| Ok(()))
     }
 
-    fn over(preferences: &str) -> Harness {
+    fn over(preferences: &str, open_file: OpenFile) -> Harness {
         let home = tempfile::tempdir().expect("a home directory");
         let store = fixture::store(home.path(), preferences);
-        let mut window = SettingsWindow::new(store, |_, _, _, _| Ok(()));
+        let mut window = SettingsWindow::new(store.clone(), open_file);
         let changes = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&changes);
         window.changed = Some(Box::new(move || {
@@ -41,9 +44,12 @@ impl Harness {
             (settings_window::WIDTH, 600.0),
             Env::new(false, 1.0),
         );
+        // The clock of the Mac the test runs on may be the other one.
+        rt.set_system_hour_cycle(HourCycle::H24);
         rt.frame(0.0);
         Harness {
             rt,
+            store,
             home,
             changes,
             now: 0.0,
@@ -78,6 +84,24 @@ impl Harness {
     fn pane(&mut self, pane: Pane) {
         self.click(&format!("pane:{}", pane.title()));
         assert_eq!(self.rt.state.pane, pane);
+    }
+
+    fn type_digit(&mut self, digit: char) {
+        self.rt.key(KeyEvent {
+            key: Key::Text(digit.to_string()),
+            mods: Mods::default(),
+        });
+        self.settle();
+    }
+
+    /// Saves the preferences from outside, as the refresh thread notices it.
+    fn edit_outside(&mut self, old: &str, new: &str) {
+        let text = fs::read_to_string(self.file()).expect("the preferences file");
+        assert!(text.contains(old), "the file says {old}");
+        fs::write(self.file(), text.replace(old, new)).expect("an edit from outside");
+        assert!(self.store.reread());
+        self.rt.update(|window, _| window.refresh());
+        self.settle();
     }
 
     fn file(&self) -> PathBuf {
@@ -138,12 +162,8 @@ fn quiet_hours_ask_for_their_times_only_while_they_are_on() {
     assert!(window.saved().notify.quiet_hours.enabled);
 
     window.click("quiet-from-hour");
-    for digit in ['2', '1'] {
-        window.rt.key(KeyEvent {
-            key: Key::Text(digit.to_string()),
-            mods: Mods::default(),
-        });
-    }
+    window.type_digit('2');
+    window.type_digit('1');
     window.click("quiet-hours");
     let quiet = window.saved().notify.quiet_hours;
     assert_eq!(quiet.from.to_string(), "21:00");
@@ -153,9 +173,28 @@ fn quiet_hours_ask_for_their_times_only_while_they_are_on() {
 }
 
 #[test]
+fn an_edit_from_outside_leaves_a_half_typed_time_alone() {
+    let mut window = Harness::new();
+    window.pane(Pane::Notifications);
+    window.click("quiet-hours");
+    window.click("quiet-from-hour");
+    window.type_digit('2');
+    window.edit_outside("\"Warp\"", "\"Terminal\"");
+    window.type_digit('1');
+    window.click("quiet-to-hour");
+    assert_eq!(window.saved().notify.quiet_hours.from.to_string(), "21:00");
+    assert_eq!(window.saved().terminal, "Terminal");
+
+    window.type_digit('0');
+    window.edit_outside("\"08:00\"", "\"06:30\"");
+    window.click("doctor-warns");
+    assert_eq!(window.saved().notify.quiet_hours.to.to_string(), "06:30");
+}
+
+#[test]
 fn a_file_macbar_cannot_read_disables_the_controls_until_it_is_fixed() {
     let broken = fixture::PREFERENCES.replace("\"map\"", "\"maps\"");
-    let mut window = Harness::over(&broken);
+    let mut window = Harness::over(&broken, |_, _, _, _| Ok(()));
     assert!(window.shows("expected `map` or `menu`"));
     window.click("icon-trigger");
     assert!(window.rt.popup_menu().is_none());
@@ -194,13 +233,13 @@ fn notifications_macos_hides_are_a_notice_on_their_pane() {
 
 #[test]
 fn a_file_that_does_not_open_is_an_error_in_the_window() {
-    let home = tempfile::tempdir().expect("a home directory");
-    let store = fixture::store(home.path(), fixture::PREFERENCES);
-    let window = SettingsWindow::new(store, |_, _, _, _| Err("No editor.".to_owned()));
-    let size = (settings_window::WIDTH, 600.0);
-    let mut rt = Runtime::new(window, settings_window::view, size, Env::new(true, 1.0));
-    rt.frame(0.0);
-    rt.click("open-file");
-    rt.frame(1.0);
-    assert!(rt.accessibility_json().to_string().contains("No editor."));
+    let mut window = Harness::over(fixture::PREFERENCES, |_, _, _, _| {
+        Err("No editor.".to_owned())
+    });
+    fs::remove_file(window.file()).expect("a file that cannot be saved");
+    window.pick("icon", "Monochrome", "Coloured by state");
+    assert!(window.shows("Not saved"));
+    window.click("open-file");
+    assert!(window.shows("No editor."));
+    assert!(window.shows("Not saved"), "the other error stays");
 }

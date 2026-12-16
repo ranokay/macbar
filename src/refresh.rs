@@ -46,8 +46,9 @@ pub fn open_map(app: &AppHandle<Window>, mac: &Mac, signals: &SharedSignals, doc
     let app = app.clone();
     let mac = mac.clone();
     thread::spawn(move || {
-        let inventory = read_inventory(&mac);
-        app.update(move |window, _| window.set_inventory(inventory));
+        read_inventory(&mac, |inventory| {
+            app.update(move |window, _| window.set_inventory(inventory));
+        });
     });
 }
 
@@ -167,24 +168,29 @@ fn reload_map(app: &AppHandle<Window>, mac: &Mac) {
     let app = app.clone();
     let mac = mac.clone();
     thread::spawn(move || {
-        let inventory = read_inventory(&mac);
-        app.update_if(move |window, _| {
-            let shown = window.has_shown();
-            if shown {
-                window.set_inventory(inventory);
-            }
-            shown
+        read_inventory(&mac, |inventory| {
+            app.update_if(move |window, _| {
+                let shown = window.has_shown();
+                if shown {
+                    window.set_inventory(inventory);
+                }
+                shown
+            });
         });
     });
 }
 
-fn read_inventory(mac: &Mac) -> Reading<crate::inventory::Inventory> {
+fn read_inventory(mac: &Mac, show: impl FnOnce(Reading<crate::inventory::Inventory>)) {
+    // Opening the Map and a new generation can both read it at once; taking
+    // turns, the reading that started last is also the one shown last.
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let inventory = mac.inventory().map(|mut inventory| {
         place::resolve_lines(&mut inventory, &mac.checkout);
         inventory
     });
     report(Subcommand::Inventory, &inventory);
-    inventory
+    show(inventory);
 }
 
 /// Gives the window the latest status and doctor readings. The update reads the

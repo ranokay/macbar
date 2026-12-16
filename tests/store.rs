@@ -1,6 +1,7 @@
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use macbar::settings::{Declared, GithubMinutes, IconStyle, MacMinutes, Preferences, RelativePath};
 use macbar::store::SettingsStore;
@@ -456,5 +457,36 @@ fn apply_follows_a_symlink_and_preserves_the_target_permissions() {
         })
         .collect();
     assert_eq!(entries, vec!["prefs.json"], "no temporary file is left");
+    fs::remove_dir_all(root).expect("clean up");
+}
+
+/// An editor that saves while macbar does must have the last word.
+#[test]
+fn an_edit_saved_during_macbars_own_is_never_lost() {
+    let (root, checkout, store) =
+        checkout_with_preferences("last-word", "modules/home/macbar.json");
+    let path = checkout.join("modules/home/macbar.json");
+    let toggled = fixture().replace("\"template\"", "\"colour\"");
+    let outside = [
+        fixture().replace("\"Warp\"", "\"Terminal\""),
+        fixture().replace("\"VS Code\"", "\"Zed\""),
+    ];
+    let last = fixture().replace("\"map\"", "\"menu\"");
+    for _ in 0..200 {
+        fs::write(&path, fixture()).expect("start over");
+        store.reread();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                for text in outside.iter().chain([&last]) {
+                    let new = root.join("outside.json");
+                    fs::write(&new, text).expect("write beside it");
+                    fs::rename(&new, &path).expect("an atomic save");
+                }
+            });
+            apply(&store, &toggled).ok();
+        });
+        let file = fs::read_to_string(&path).expect("the preferences file");
+        assert_eq!(file, last);
+    }
     fs::remove_dir_all(root).expect("clean up");
 }

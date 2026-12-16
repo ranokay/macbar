@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use macbar::inventory::{Inventory, Origin};
+use macbar::launch::url_path;
 use macbar::map::{self, Item, Section};
 use macbar::place;
 use macbar::report::{DoctorRow, Status, Verdict};
@@ -361,9 +362,15 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
             &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
             zed
         ),
-        Some(vec![OsString::from(
-            "zed://file/Users/me/my%20dotfiles/modules/darwin/homebrew.nix:105"
-        )])
+        Some(
+            [
+                "-b",
+                "dev.zed.Zed",
+                "zed://file/Users/me/my%20dotfiles/modules/darwin/homebrew.nix:105"
+            ]
+            .map(OsString::from)
+            .to_vec()
+        )
     );
 }
 
@@ -605,10 +612,14 @@ fn the_map_button_and_open_follow_the_current_store_editor() {
     assert_eq!(
         rt.state.last_opened.as_deref(),
         Some(
-            &[OsString::from(format!(
-                "zed://file{}/modules/darwin/homebrew.nix:105",
-                checkout.display()
-            ))][..]
+            &[
+                "-b".into(),
+                "dev.zed.Zed".into(),
+                OsString::from(format!(
+                    "zed://file{}:105",
+                    url_path(&checkout.join("modules/darwin/homebrew.nix"))
+                )),
+            ][..]
         )
     );
     fs::remove_dir_all(root).expect("clean up");

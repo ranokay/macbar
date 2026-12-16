@@ -6,9 +6,9 @@
 #[path = "../tests/settings_window/fixture.rs"]
 mod fixture;
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::Path;
 use std::sync::Arc;
-use std::{env, fs};
 
 use macbar::settings::IconStyle;
 use macbar::settings_window::{self, Pane, Scenes, SettingsWindow};
@@ -24,31 +24,34 @@ const SCENES: Scenes = &[
         window.notifications_off = true;
     }),
     ("problem", |window| {
-        *window = over(&fixture::PREFERENCES.replace("\"map\"", "\"maps\""));
+        write(window, "\"map\"", "\"maps\"");
+        let home = window.home.take().expect("a home directory");
+        *window = over(&home);
     }),
     ("error", |window| {
-        let preferences = fixture::PREFERENCES.replace("\"Warp\"", "\"Terminal\"");
-        fs::write(fixture::file(&home()), preferences).expect("write the preferences");
+        write(window, "\"Warp\"", "\"Terminal\"");
         window.edit(|preferences| preferences.icon = IconStyle::Colour);
     }),
 ];
 
-/// Holds the preferences the window shows and edits.
-fn home() -> PathBuf {
-    env::temp_dir().join("macbar-settings")
+/// Changes the preferences file behind the window's back.
+fn write(window: &SettingsWindow, old: &str, new: &str) {
+    let home = window.home.as_deref().expect("a home directory");
+    let preferences = fixture::PREFERENCES.replace(old, new);
+    fs::write(fixture::file(home), preferences).expect("write the preferences");
 }
 
-fn over(preferences: &str) -> SettingsWindow {
-    let store = fixture::store(&home(), preferences);
-    let mut window = SettingsWindow::new(store, |_, _, _, _| Ok(()));
+/// The window over the preferences file in `home`.
+fn over(home: &Path) -> SettingsWindow {
+    let mut window = SettingsWindow::new(fixture::open(home), |_, _, _, _| Ok(()));
+    window.home = Some(home.to_owned());
     window.load_icons(Arc::new(|| {}), true);
     window
 }
 
 fn main() {
-    // SAFETY: nothing else runs yet. The window shows paths below `HOME` as `~`.
-    unsafe { env::set_var("HOME", home()) };
-    settings_window::app(SCENES)
-        .init(|| over(fixture::PREFERENCES))
-        .run();
+    let home = tempfile::tempdir().expect("a home directory");
+    fixture::store(home.path(), fixture::PREFERENCES);
+    let path = home.path().to_owned();
+    settings_window::app(SCENES).init(move || over(&path)).run();
 }

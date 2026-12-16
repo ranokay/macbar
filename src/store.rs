@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::{self, Write as _};
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -104,15 +105,19 @@ impl SettingsStore {
         if settings == *live.settings {
             return Ok(());
         }
-        let text = settings.preferences().to_json()?;
+        let text = settings.preferences().to_json().map_err(not_saved)?;
         let old = live.file.clone().map_err(not_saved)?;
-        if !replace(&self.path, &old, &text).map_err(|err| not_saved(err.to_string()))? {
-            live.take(read(&self.path), &self.path);
-            return Err(CHANGED.to_owned());
+        match replace(&self.path, &old, &text) {
+            Ok(true) => {
+                live.settings = Arc::new(settings);
+                live.file = Ok(text);
+                Ok(())
+            }
+            refused => {
+                live.take(read(&self.path), &self.path);
+                Err(refused.map_or_else(|err| not_saved(err.to_string()), |_| CHANGED.to_owned()))
+            }
         }
-        live.settings = Arc::new(settings);
-        live.file = Ok(text);
-        Ok(())
     }
 
     fn live(&self) -> MutexGuard<'_, Live> {
@@ -148,8 +153,9 @@ fn read(path: &Path) -> Contents {
 
 /// Replaces the file if it still says `old`; false when it does not. The new
 /// file and the old one trade places in one step, so nothing reads half a file
-/// and an edit saved at the last moment is found and put back. The file keeps
-/// its permissions, and a symlink to it stays one.
+/// and an edit saved at the last moment is found and put back, and so is one
+/// saved while that happens. The file keeps its permissions, and a symlink to
+/// it stays one.
 fn replace(path: &Path, old: &str, text: &str) -> io::Result<bool> {
     let path: PathBuf = path.canonicalize()?;
     let directory = path.parent().unwrap_or(Path::new("/"));
@@ -159,12 +165,31 @@ fn replace(path: &Path, old: &str, text: &str) -> io::Result<bool> {
         .set_permissions(fs::metadata(&path)?.permissions())?;
     new.as_file().sync_all()?;
     swap(new.path(), &path)?;
-    // The temporary name, deleted on return, now holds the file that was there.
-    let replaced = fs::read(new.path()).is_ok_and(|was| was == old.as_bytes());
-    if !replaced {
-        swap(new.path(), &path)?;
+    settle(new.path(), &path, old, text).or_else(|err| {
+        let (_, kept) = new.keep()?;
+        let kept = kept.display();
+        Err(io::Error::other(format!(
+            "{err}; the last save is in {kept}"
+        )))
+    })
+}
+
+/// `taken` holds what `text` took the place of at `path`. Anything but `old`
+/// is a newer save, so it goes back, until what comes away is what was put
+/// there. True if `text` stays.
+fn settle(taken: &Path, path: &Path, old: &str, text: &str) -> io::Result<bool> {
+    let mut expected = old.as_bytes().to_vec();
+    let mut placed = text.as_bytes().to_vec();
+    let mut stays = true;
+    loop {
+        let found = fs::read(taken)?;
+        if found == expected {
+            return Ok(stays);
+        }
+        stays = false;
+        expected = mem::replace(&mut placed, found);
+        swap(taken, path)?;
     }
-    Ok(replaced)
 }
 
 fn swap(one: &Path, other: &Path) -> io::Result<()> {

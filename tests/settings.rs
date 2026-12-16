@@ -659,12 +659,16 @@ fn an_editor_opens_a_path_at_a_line_it_can_tell_from_the_path() {
         );
         assert_eq!(
             zed.args(path, line),
-            [OsString::from(format!("zed://file{target}"))]
+            ["-b", "dev.zed.Zed", &format!("zed://file{target}")].map(OsString::from)
         );
     }
     let colon = Path::new("/Users/me/work:12/flake.nix");
     assert_eq!(
         zed.args(colon, Some(3)),
-        ["zed://file/Users/me/work%3A12/flake.nix"]
+        [
+            "-b",
+            "dev.zed.Zed",
+            "zed://file/Users/me/work%3A12/flake.nix"
+        ]
     );
 }

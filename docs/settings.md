@@ -46,7 +46,7 @@ every closed value is an enum, and an error names the offending field.
     },
     "Zed": {
       "bundle_id": "dev.zed.Zed",
-      "run": ["/usr/bin/open", "zed://file{file}"]
+      "run": ["/usr/bin/open", "-b", "dev.zed.Zed", "zed://file{file}"]
     }
   }
 }

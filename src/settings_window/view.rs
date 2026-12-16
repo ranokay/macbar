@@ -178,14 +178,15 @@ fn notices(window: &SettingsWindow, k: &Kit) -> Vec<El> {
             .build(k)
             .key("problem")
     });
-    let error = window.error.as_ref().map(|error| {
-        Callout::danger()
-            .description(error.as_str())
-            .role("alert")
-            .build(k)
-            .key("error")
+    let errors = [
+        ("not-saved", &window.not_saved),
+        ("not-opened", &window.not_opened),
+    ];
+    let errors = errors.into_iter().filter_map(|(key, error)| {
+        let callout = Callout::danger().description(error.as_deref()?);
+        Some(callout.role("alert").build(k).key(key))
     });
-    problem.into_iter().chain(error).chain(off).collect()
+    problem.into_iter().chain(errors).chain(off).collect()
 }
 
 fn general(window: &SettingsWindow, k: &Kit) -> Vec<El> {

@@ -113,7 +113,7 @@ fn vscode_editor() -> Editor {
 fn zed_editor() -> Editor {
     Editor {
         bundle_id: NonEmpty::trusted("dev.zed.Zed"),
-        run: editor_run("/usr/bin/open", &["zed://file{file}"]),
+        run: editor_run("/usr/bin/open", &["-b", "dev.zed.Zed", "zed://file{file}"]),
     }
 }
 

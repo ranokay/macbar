@@ -25,14 +25,16 @@ pub(crate) fn activate() {
     });
 }
 
-/// Closes every window, the About panel included, as its close button would.
+/// Closes every window, a minimized one and the About panel included, as its
+/// close button would.
 pub(crate) fn close_windows() {
     on_main(|| {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
         for window in NSApplication::sharedApplication(mtm).windows() {
-            if window.isVisible() && window.styleMask().contains(NSWindowStyleMask::Closable) {
+            let open = window.isVisible() || window.isMiniaturized();
+            if open && window.styleMask().contains(NSWindowStyleMask::Closable) {
                 window.performClose(None);
             }
         }

@@ -217,7 +217,8 @@ fn path_arg(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<PathB
     if value.starts_with("--") {
         return Err(format!("{flag} needs a path, got option {value}"));
     }
-    Ok(PathBuf::from(value))
+    // A window shows these paths and an editor started elsewhere opens them.
+    std::path::absolute(value).map_err(|err| format!("{flag}: {err}"))
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Invocation, String> {

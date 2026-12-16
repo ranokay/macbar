@@ -19,6 +19,11 @@ pub fn store(home: &Path, preferences: &str) -> SettingsStore {
     let file = file(home);
     fs::create_dir_all(file.parent().expect("a directory")).expect("make the checkout");
     fs::write(&file, preferences).expect("write the preferences");
+    open(home)
+}
+
+/// The store of the checkout in `home`, as its file is.
+pub fn open(home: &Path) -> SettingsStore {
     let declared: Declared =
         serde_json::from_str(include_str!("../settings/declared.json")).expect("declared settings");
     SettingsStore::new(&home.join("dotfiles"), declared).expect("a store")

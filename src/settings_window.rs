@@ -3,6 +3,8 @@
 //! puts the old value back and says why.
 
 use std::collections::BTreeMap;
+use std::env;
+use std::path::PathBuf;
 
 use rune::{App, AppHandle, AppSpec, Chrome, Image, ImageCache, Tx, Waker, WindowOptions};
 use rune_kit::{TimeFieldState, TimeValue};
@@ -54,13 +56,17 @@ pub struct SettingsWindow {
     pub pane: Pane,
     /// macOS shows none of macbar's notifications.
     pub notifications_off: bool,
+    /// The directory a path shows as `~`.
+    pub home: Option<PathBuf>,
     /// What the controls show, and what an edit starts from.
     preferences: Preferences,
     /// Why the file cannot be used. The controls are disabled while it is set,
     /// so an edit never replaces a file macbar could not read.
     problem: Option<String>,
-    /// Why the last edit was not saved, or the file did not open.
-    error: Option<String>,
+    /// Why the last edit was not saved.
+    not_saved: Option<String>,
+    /// Why the file did not open in the editor.
+    not_opened: Option<String>,
     quiet_from: TimeFieldState,
     quiet_to: TimeFieldState,
     icons: Option<Icons>,
@@ -82,14 +88,17 @@ impl SettingsWindow {
             changed: None,
             pane: Pane::default(),
             notifications_off: false,
+            home: env::home_dir(),
             preferences: Preferences::default(),
             problem: None,
-            error: None,
+            not_saved: None,
+            not_opened: None,
             quiet_from: TimeFieldState::default(),
             quiet_to: TimeFieldState::default(),
             icons: None,
         };
         window.read();
+        window.set_times();
         window
     }
 
@@ -98,23 +107,40 @@ impl SettingsWindow {
         let (settings, problem) = self.store.state();
         self.preferences = settings.preferences().clone();
         self.problem = problem;
+    }
+
+    fn set_times(&mut self) {
         let QuietHours { from, to, .. } = self.preferences.notify.quiet_hours;
         set_time(&mut self.quiet_from, from);
         set_time(&mut self.quiet_to, to);
     }
 
-    /// Shows what the store holds now, without an error about what it held.
+    /// Shows what the store holds now, without an error about what it held. A
+    /// half-typed time stays unless the quiet hours themselves changed.
     pub fn refresh(&mut self) {
+        let shown = self.preferences.notify.quiet_hours;
         self.read();
-        self.error = None;
+        if self.preferences.notify.quiet_hours != shown {
+            self.set_times();
+        }
+        self.not_saved = None;
+    }
+
+    /// Shows the window's contents afresh, as it opens.
+    fn reset(&mut self) {
+        self.refresh();
+        self.set_times();
+        self.not_opened = None;
     }
 
     /// Saves one change and shows what the store then holds.
     pub fn edit(&mut self, change: impl FnOnce(&mut Preferences)) {
         let mut edited = self.preferences.clone();
         change(&mut edited);
-        self.error = self.store.apply(&self.preferences, edited).err();
+        self.not_saved = self.store.apply(&self.preferences, edited).err();
+        self.not_opened = None;
         self.read();
+        self.set_times();
         if let Some(changed) = &self.changed {
             changed();
         }
@@ -137,17 +163,17 @@ impl SettingsWindow {
         let app = self.app.clone();
         let failed: Failed = Box::new(move |error| {
             if let Some(app) = app {
-                app.update(move |window, _| window.error = Some(error));
+                app.update(move |window, _| window.not_opened = Some(error));
             }
         });
         let args = settings.editor().args(self.store.path(), None);
         let started = (self.open_file)(settings.editor_name(), settings.editor(), &args, failed);
-        self.error = started.err();
+        self.not_opened = started.err();
     }
 
-    /// The preferences file, with the home directory as `~`.
+    /// The preferences file, as the window names it.
     fn file(&self) -> String {
-        about::abbreviate_home(self.store.path(), std::env::home_dir().as_deref())
+        about::abbreviate_home(self.store.path(), self.home.as_deref())
     }
 
     /// Reads the icons of the declared apps; `wait` for them in a render.
@@ -224,7 +250,7 @@ fn blank() -> SettingsWindow {
 /// Opens the window, or brings it to the front, with macOS's current answer
 /// about notifications.
 pub fn show(app: &AppHandle<SettingsWindow>) {
-    app.update(|window, _| window.refresh());
+    app.update(|window, _| window.reset());
     app.open();
     let app = app.clone();
     rune_notify::permission(move |permission| show_permission(&app, permission));
