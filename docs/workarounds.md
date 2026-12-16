@@ -124,3 +124,17 @@ When a reason goes away, delete the code and the entry in the same change.
   `runtime/commit/apply/exits.rs`.
 - **Check:** review
 - **Reviewed:** 2026-12-15
+
+## WA-009: the Settings window is SwiftUI, linked as a static library
+
+- **Kind:** gap
+- **Upstream:** Rune draws its own controls and has no form made of the
+  system's: no grouped `Form`, `Toggle`, `Picker` or `DatePicker`, and no
+  toolbar of settings panes. SwiftUI and AppKit are Apple's way to make one
+  ([Settings](https://developer.apple.com/design/human-interface-guidelines/settings)).
+- **Here:** `build.rs` compiles `swift/` with the system `swiftc`, and
+  `src/settings_window.rs` calls its four C functions. Rune still runs the app
+  and draws the Map.
+- **Remove when:** Rune can show a form of native controls in a window.
+- **Check:** review
+- **Reviewed:** 2026-12-16

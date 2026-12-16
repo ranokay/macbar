@@ -1,4 +1,5 @@
 pub mod about;
+pub mod about_panel;
 pub mod clock;
 pub mod git;
 pub mod icon;
@@ -12,6 +13,7 @@ pub mod place;
 pub mod report;
 pub mod schedule;
 pub mod settings;
+pub mod settings_window;
 pub mod signals;
 pub mod status_item;
 pub mod window;

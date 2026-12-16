@@ -1,0 +1,69 @@
+{
+  "preferences": "modules/home/macbar.json",
+  "terminals": {
+    "Terminal": {
+      "bundle_id": "com.apple.Terminal",
+      "actions": {
+        "apply": {
+          "run": [
+            "/usr/bin/open",
+            "-a",
+            "Terminal",
+            "/path/to/mac-apply.command"
+          ]
+        },
+        "pull": {
+          "run": [
+            "/usr/bin/open",
+            "-a",
+            "Terminal",
+            "/path/to/mac-pull.command"
+          ]
+        },
+        "diff": {
+          "run": [
+            "/usr/bin/open",
+            "-a",
+            "Terminal",
+            "/path/to/mac-diff.command"
+          ]
+        },
+        "doctor": {
+          "run": [
+            "/usr/bin/open",
+            "-a",
+            "Terminal",
+            "/path/to/mac-doctor.command"
+          ]
+        }
+      }
+    },
+    "Warp": {
+      "bundle_id": "dev.warp.Warp-Stable",
+      "actions": {
+        "apply": { "open": "warp://tab_config/mac_apply?new_window=true" },
+        "pull": { "open": "warp://tab_config/mac_pull?new_window=true" },
+        "diff": { "open": "warp://tab_config/mac_diff?new_window=true" },
+        "doctor": { "open": "warp://tab_config/mac_doctor?new_window=true" }
+      }
+    }
+  },
+  "editors": {
+    "VS Code": {
+      "bundle_id": "com.microsoft.VSCode",
+      "run": [
+        "/usr/bin/open",
+        "-n",
+        "-b",
+        "com.microsoft.VSCode",
+        "--args",
+        "--goto",
+        "{file}"
+      ]
+    },
+    "Zed": {
+      "bundle_id": "dev.zed.Zed",
+      "run": ["/usr/bin/open", "zed://file{file}"]
+    }
+  }
+}
