@@ -18,6 +18,13 @@ Settings… (⌘,) opens a Rune window with two panes in its toolbar, laid out a
 - `settings --out DIR` renders every scene over `tests/settings/`, light and dark. Nothing opens on the desktop.
 - `cargo test --test settings_window` presses the controls headless over a real file, native menus included. `tests/store.rs` covers saving.
 - For the whole path, `launch --scenario todo --bundle`, open Settings… from the menu, change a control, and read `~/Library/Caches/macbar-verify/checkout/modules/home/macbar.json`.
+- For About, `launch --scenario todo --bundle`, open About macbar from the menu, and capture its window by ID, which shows nothing beside or behind it:
+
+```sh
+pid=$(<~/Library/Caches/macbar-verify/pid)
+id=$(cua-driver call list_windows "{\"pid\":$pid}" | jq '[.windows[] | select(.layer == 0 and .is_on_screen)] | max_by(.z_index).window_id')
+cua-driver call get_window_state "{\"pid\":$pid,\"window_id\":$id,\"include_accessibility_tree\":false,\"screenshot_out_file\":\"$PWD/about.png\",\"max_image_dimension\":0}"
+```
 
 ## Gotchas
 

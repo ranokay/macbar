@@ -56,11 +56,11 @@ mise run verify:macbar -- settings --out DIR
 mise run verify:macbar -- settings --out DIR --scene problem --theme dark
 ```
 
-Renders the Settings window headless from `tests/settings/` through `examples/settings.rs`, one PNG per scene and theme (`settings-<scene>-<theme>.png`), each as tall as its content: `general`, `notifications`, `notifications-off` (macOS hides macbar's notifications), `problem` (a file macbar cannot read) and `error` (a refused save). About is the system's panel, which only a running macbar opens. Both are in [references/features/windows.md](references/features/windows.md).
+Renders the Settings window headless from `tests/settings/` through `examples/settings.rs`, one PNG per scene and theme (`settings-<scene>-<theme>.png`), each as tall as its content: `general`, `notifications`, `notifications-off` (macOS hides macbar's notifications), `problem` (a file macbar cannot read) and `error` (a refused save). About is the system's panel, which only a running macbar opens; capturing it is in [references/features/windows.md](references/features/windows.md).
 
 ## Evidence
 
-The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark; a Settings change is the `settings` renders, light and dark, and an About change a capture of the panel that the launched bundle opens. For a coloured icon, set `icon` to `"colour"` in the launched macbar's preferences file. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu or the menu bar only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
+The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark; a Settings change is the `settings` renders, light and dark, and an About change a capture of the panel that the launched bundle opens, taken by its window ID as [references/features/windows.md](references/features/windows.md) says. For a coloured icon, set `icon` to `"colour"` in the launched macbar's preferences file. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu, the menu bar or macbar's own window only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
 
 ## Cleanup
 
@@ -73,6 +73,6 @@ mise run verify:macbar -- stop
 
 ## Helpers
 
-- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else, except that only a real `map` or `windows` run checks scene names, since listing them needs a build.
+- `scripts/verify` is the CLI behind `mise run verify:macbar`; `mise run verify:macbar -- commands` lists its commands, and every destructive one takes `--dry-run`, which checks the same arguments as the real run and does nothing else, except that only a real `map` or `settings` run checks scene names, since listing them needs a build.
 - `scripts/menu-image.swift find IMAGE LABEL | trim IMAGE OUT` finds a row's text in a capture and cuts a capture to its opaque pixels. It runs with `swift`, from the Xcode command line tools that cargo already links with; its first Vision call in a session takes about 30 seconds.
 - `scripts/fake-mac <status|doctor|updates|inventory> --json` answers from `$MACBAR_SCENARIO`, with the exit code in `<subcommand>.exit` and stderr in `<subcommand>.stderr`. To try a new state, add a scenario directory under `tests/fixtures/` and a test in `tests/menu.rs` for it.

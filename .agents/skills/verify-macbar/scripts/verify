@@ -167,7 +167,14 @@ launch() {
 		# declared settings may name another file, terminals and editors.
 		checkout=$state/checkout
 		local preferences=$checkout/modules/home/macbar.json fixture=$root/tests/settings/preferences.json
-		[ -z "$settings" ] || preferences=$checkout/$(yq -p=json -oy '.preferences' "$settings")
+		if [ -n "$settings" ]; then
+			local declared
+			declared=$(yq -p=json -oy '.preferences' "$settings")
+			case /$declared/ in
+			//* | */../*) refuse "preferences $declared in $settings is not a path inside the checkout" "mise run verify:macbar -- launch --scenario todo --settings tests/settings/declared.json" ;;
+			esac
+			preferences=$checkout/$declared
+		fi
 		mkdir -p "$(dirname "$preferences")"
 		if [ -n "$settings" ]; then
 			DECLARED=$settings yq -p=json -o=json '
