@@ -7,19 +7,18 @@ use std::thread;
 use std::time::Duration;
 
 use macbar::about;
-use macbar::about_panel;
+use macbar::about_panel::{self, About};
 use macbar::dock::Dock;
 use macbar::launch;
 use macbar::mac::Mac;
-use macbar::menu::Action;
+use macbar::menu::{Action, OnAction};
 use macbar::refresh::{self, Message, SharedSignals};
 use macbar::settings::{ClickOpens, Declared, Settings};
 use macbar::settings_control;
-use macbar::settings_window;
 use macbar::status_item::StatusItem;
 use macbar::store::SettingsStore;
 use macbar::window::{self, Window};
-use rune::{App, AppSpec, Chrome, PrewarmEffects};
+use rune::{App, AppSpec, Chrome, MenuItem};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(300);
 const USAGE: &str = "usage: macbar --mac <path to mac> --checkout <dotfiles checkout> [--settings <declared settings.json>] [--log <stderr log>]
@@ -69,7 +68,7 @@ fn main() -> ExitCode {
     if let Some(log) = &log {
         rotate(log);
     }
-    let store = match SettingsStore::new(mac.checkout.clone(), declared) {
+    let store = match SettingsStore::new(&mac.checkout, declared) {
         Ok(store) => store,
         Err(message) => {
             eprintln!("macbar: {message}");
@@ -83,25 +82,65 @@ fn main() -> ExitCode {
     });
     let handle = app.handle();
     let dock = Dock::new(handle.clone());
-    let checkout = mac.checkout.clone();
-    let init_handle = handle.clone();
-    let init_store = store.clone();
-    let init_dock = dock.clone();
+    let signals: SharedSignals = Arc::default();
+    let (sender, receiver) = mpsc::channel();
+    let on_action: OnAction = {
+        let signals = Arc::clone(&signals);
+        let app = handle.clone();
+        let sender = sender.clone();
+        let mac = mac.clone();
+        let store = store.clone();
+        let dock = dock.clone();
+        let log = log.clone();
+        Arc::new(move |action: Action| match action {
+            Action::Open(url) => launch::open_background(url),
+            Action::Terminal {
+                command,
+                launch: action,
+            } => launch::start_terminal(command, action, refresh::post),
+            Action::CheckNow => refresh::send(&sender, Message::CheckNow),
+            Action::OpenMap => refresh::open_map(&app, &mac, &signals, &dock),
+            Action::OpenSettings => {
+                dock.settings_opened();
+                settings_control::show(&store);
+            }
+            Action::OpenAbout => {
+                let generation =
+                    about::generation_text(refresh::signals_of(&signals).status.as_ref());
+                about_panel::show(&About::new(&generation, log.as_deref()));
+            }
+            Action::Quit => app.quit(),
+        })
+    };
     let app = app
-        .init(move || {
-            let mut state =
-                Window::new(checkout.clone(), init_store.clone(), launch::open_in_editor);
-            state.app = Some(init_handle.clone());
-            state.dock = Some(init_dock.clone());
-            state
+        .init({
+            let checkout = mac.checkout.clone();
+            let store = store.clone();
+            let app = handle.clone();
+            let dock = dock.clone();
+            let on_action = Arc::clone(&on_action);
+            move || Window {
+                app: Some(app.clone()),
+                dock: Some(dock.clone()),
+                on_action: Some(Arc::clone(&on_action)),
+                ..Window::new(checkout.clone(), store.clone(), launch::open_in_editor)
+            }
         })
         .args(Vec::<String>::new())
         .windowless()
         .accessory()
-        // WA-008: Rune's implicit default enter/exit fade paints fading content
-        // as layers without registering LAYER_EFFECTS_HOOK. Prewarming ISOLATION
-        // registers the hook; without it, faded content panics in debug builds.
-        .prewarm_effects(PrewarmEffects::ISOLATION)
+        // The menu bar while a window is open: Edit, Window with Close (⌘W), and
+        // macbar's own About and Settings… in the app menu.
+        .standard_menus()
+        .menu_item(MenuItem::about("About Macbar", |window, _| {
+            window.act(Action::OpenAbout);
+        }))
+        .menu_item(
+            MenuItem::new("Settings…", |window: &mut Window, _| {
+                window.act(Action::OpenSettings)
+            })
+            .key_equivalent("cmd+,".parse().expect("a valid shortcut")),
+        )
         // The traffic lights sit centred on the toolbar inside the framed pane.
         .chrome(Chrome {
             full_size_content: true,
@@ -110,46 +149,6 @@ fn main() -> ExitCode {
         })
         .on_close(window::closed)
         .on_quit_request_with_reason(window::quit_request);
-    let signals: SharedSignals = Arc::default();
-    let (sender, receiver) = mpsc::channel();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let on_action: Arc<dyn Fn(Action) + Send + Sync> = {
-        let signals = Arc::clone(&signals);
-        let app = handle.clone();
-        let sender = sender.clone();
-        let mac = mac.clone();
-        let store = store.clone();
-        let dock = dock.clone();
-        let log = log.clone();
-        let home = home.clone();
-        Arc::new(move |action: Action| match action {
-            Action::Open(url) => launch::open_background(url),
-            Action::Terminal {
-                command,
-                launch: action,
-            } => launch::start_terminal(command, action, refresh::post),
-            Action::CheckNow => {
-                if sender.send(Message::CheckNow).is_err() {
-                    eprintln!("macbar: the refresh thread has stopped");
-                }
-            }
-            Action::OpenMap => refresh::open_map(&app, &mac, &signals, &dock),
-            Action::OpenSettings => {
-                dock.settings_opened();
-                let changed = store.reread();
-                settings_window::show(settings_control::content(&store, None, home.as_deref()));
-                if changed && sender.send(Message::SettingsChanged).is_err() {
-                    eprintln!("macbar: the refresh thread has stopped");
-                }
-            }
-            Action::OpenAbout => {
-                let generation =
-                    about::generation_text(refresh::signals_of(&signals).status.as_ref());
-                about_panel::show(generation, log.clone());
-            }
-            Action::Quit => app.quit(),
-        })
-    };
     let status = match StatusItem::new(Arc::clone(&signals), store.clone(), on_action) {
         Ok(item) => item,
         Err(err) => {
@@ -157,18 +156,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    settings_control::install(
-        &store,
-        &dock,
-        Arc::new({
-            let sender = sender.clone();
-            move || {
-                if sender.send(Message::SettingsChanged).is_err() {
-                    eprintln!("macbar: the refresh thread has stopped");
-                }
-            }
-        }),
-    );
+    settings_control::install(&store, &dock, {
+        let sender = sender.clone();
+        move || refresh::send(&sender, Message::SettingsChanged)
+    });
     if rune_notify::available() {
         // A click opens the Map or pops the menu open, as the preferences say.
         let app = handle.clone();
@@ -279,7 +270,7 @@ fn rotate(log: &Path) {
 fn blank() -> Window {
     Window::new(
         PathBuf::new(),
-        SettingsStore::defaults(PathBuf::new()),
+        SettingsStore::defaults(),
         launch::open_in_editor,
     )
 }

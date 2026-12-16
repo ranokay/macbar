@@ -4,15 +4,12 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::fmt::Write as _;
 use std::fs;
-use std::ops::Deref;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-use serde::de::{self, Deserializer, MapAccess, Visitor};
+use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 use crate::menu::ActionName;
 
@@ -33,33 +30,30 @@ fn parse_strict<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String>
 
 /// The declared settings: where the preferences live, the terminals and the
 /// editors macbar can use. macbar only reads this file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Declared {
     pub preferences: RelativePath,
+    #[serde(deserialize_with = "named")]
     pub terminals: BTreeMap<String, Terminal>,
+    #[serde(deserialize_with = "named")]
     pub editors: BTreeMap<String, Editor>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeclaredSpec {
-    preferences: RelativePath,
-    terminals: NamedMap<Terminal>,
-    editors: NamedMap<Editor>,
-}
-
-impl<'de> Deserialize<'de> for Declared {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let spec = DeclaredSpec::deserialize(deserializer)?;
-        Ok(Declared {
-            preferences: spec.preferences,
-            terminals: spec.terminals.0,
-            editors: spec.editors.0,
-        })
+/// At least one entry, each under the name the Settings window shows.
+fn named<'de, D, T>(deserializer: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let entries = BTreeMap::<String, T>::deserialize(deserializer)?;
+    if entries.is_empty() {
+        return Err(de::Error::custom("must declare at least one"));
     }
+    if entries.keys().any(|name| name.trim().is_empty()) {
+        return Err(de::Error::custom("a name must not be empty"));
+    }
+    Ok(entries)
 }
 
 impl Declared {
@@ -94,48 +88,6 @@ impl Declared {
     }
 }
 
-/// A named entry in the declared maps; names are non-empty and unique, and
-/// each map must have at least one entry.
-struct NamedMap<T>(BTreeMap<String, T>);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for NamedMap<T> {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        struct NamedMapVisitor<T>(std::marker::PhantomData<T>);
-
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for NamedMapVisitor<T> {
-            type Value = NamedMap<T>;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("a non-empty object of named entries")
-            }
-
-            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-            where
-                A: MapAccess<'de>,
-            {
-                let mut values = BTreeMap::new();
-                while let Some((name, value)) = map.next_entry::<String, T>()? {
-                    if name.trim().is_empty() {
-                        return Err(de::Error::custom("must not be empty"));
-                    }
-                    if values.insert(name.clone(), value).is_some() {
-                        return Err(de::Error::custom(format!("duplicate name {name:?}")));
-                    }
-                }
-                if values.is_empty() {
-                    return Err(de::Error::custom("must declare at least one"));
-                }
-                Ok(NamedMap(values))
-            }
-        }
-
-        deserializer.deserialize_map(NamedMapVisitor(std::marker::PhantomData))
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Terminal {
@@ -152,91 +104,54 @@ pub struct Editor {
 
 impl Editor {
     pub fn program(&self) -> &Path {
-        &self.run.program
+        &self.run.0.program
     }
 
-    /// Builds the argv for `path`, at `line` when one is known and the path
-    /// itself holds no colon.
-    pub fn argv(&self, path: &Path, line: Option<u64>) -> EditorArgv {
+    /// The program's arguments to open `path`, at `line` when one is known. A
+    /// path holding a colon opens without it, since the editor would read the
+    /// colon as the start of a line number.
+    pub fn args(&self, path: &Path, line: Option<u64>) -> Vec<OsString> {
         let mut target = path.as_os_str().to_os_string();
         if !target.as_encoded_bytes().contains(&b':')
             && let Some(line) = line
         {
             target.push(format!(":{line}"));
         }
-        let args = self
-            .run
+        self.run
+            .0
             .args
             .iter()
-            .map(|argument| {
-                if argument.contains("{file}") {
-                    expand_file(argument, &target)
-                } else {
-                    OsString::from(argument)
-                }
-            })
-            .collect();
-        EditorArgv {
-            program: self.run.program.clone(),
-            args,
-        }
+            .map(|argument| with_file(argument, &target))
+            .collect()
     }
 }
 
-/// An editor argument list with exactly one `{file}` placeholder.
-#[derive(Clone, Debug, PartialEq, Eq)]
+const FILE: &str = "{file}";
+
+/// An editor's argv, with `{file}` in exactly one argument.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "Vec<String>")]
 pub struct EditorRun(Argv);
-
-impl Deref for EditorRun {
-    type Target = Argv;
-
-    fn deref(&self) -> &Argv {
-        &self.0
-    }
-}
 
 impl TryFrom<Vec<String>> for EditorRun {
     type Error = String;
 
     fn try_from(argv: Vec<String>) -> Result<Self, String> {
         let argv = Argv::try_from(argv)?;
-        let placeholders = argv
-            .args
-            .iter()
-            .filter(|argument| argument.contains("{file}"))
-            .count();
-        if placeholders != 1 {
-            return Err(format!(
-                "expected exactly one argument containing {{file}}, got {placeholders}"
-            ));
+        match argv.args.iter().filter(|arg| arg.contains(FILE)).count() {
+            1 => Ok(Self(argv)),
+            found => Err(format!(
+                "expected exactly one argument containing {FILE}, got {found}"
+            )),
         }
-        Ok(Self(argv))
     }
 }
 
-impl<'de> Deserialize<'de> for EditorRun {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let argv = Vec::<String>::deserialize(deserializer)?;
-        EditorRun::try_from(argv).map_err(de::Error::custom)
-    }
-}
-
-/// The full argv [`Editor::argv`] builds: the absolute program and its
-/// arguments, with the path filled in.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EditorArgv {
-    pub program: PathBuf,
-    pub args: Vec<OsString>,
-}
-
-fn expand_file(template: &str, path: &OsStr) -> OsString {
+fn with_file(argument: &str, target: &OsStr) -> OsString {
     let mut expanded = OsString::new();
-    for (index, part) in template.split("{file}").enumerate() {
+    for (index, part) in argument.split(FILE).enumerate() {
         if index > 0 {
-            expanded.push(path);
+            expanded.push(target);
         }
         expanded.push(part);
     }
@@ -264,101 +179,12 @@ impl Preferences {
         Preferences::parse(&text).map_err(|err| format!("{}: {err}", path.display()))
     }
 
-    /// The exact bytes macbar writes: two-space indent, fields in
-    /// docs/settings.md order, trailing newline.
-    pub fn to_json(&self) -> String {
-        let notify = &self.notify;
-        let quiet = &notify.quiet_hours;
-        let mut out = String::new();
-        let _ = writeln!(out, "{{");
-        let _ = writeln!(out, "  \"icon\": {},", json_string(self.icon.name()));
-        let _ = writeln!(out, "  \"checks\": {{");
-        let _ = writeln!(
-            out,
-            "    \"mac_minutes\": {},",
-            self.checks.mac_minutes as u64
-        );
-        let _ = writeln!(
-            out,
-            "    \"github_minutes\": {}",
-            self.checks.github_minutes as u64
-        );
-        let _ = writeln!(out, "  }},");
-        let _ = writeln!(out, "  \"notify\": {{");
-        let _ = writeln!(out, "    \"doctor_fails\": {},", notify.doctor_fails);
-        let _ = writeln!(out, "    \"doctor_warns\": {},", notify.doctor_warns);
-        let _ = writeln!(out, "    \"update_passing\": {},", notify.update_passing);
-        let _ = writeln!(out, "    \"login_waiting\": {},", notify.login_waiting);
-        let _ = writeln!(
-            out,
-            "    \"click_opens\": {},",
-            json_string(notify.click_opens.name())
-        );
-        let _ = writeln!(out, "    \"quiet_hours\": {{");
-        let _ = writeln!(out, "      \"enabled\": {},", quiet.enabled);
-        let _ = writeln!(
-            out,
-            "      \"from\": {},",
-            json_string(&quiet.from.to_string())
-        );
-        let _ = writeln!(out, "      \"to\": {}", json_string(&quiet.to.to_string()));
-        let _ = writeln!(out, "    }}");
-        let _ = writeln!(out, "  }},");
-        let _ = writeln!(
-            out,
-            "  \"terminal\": {},",
-            json_string(self.terminal.as_str())
-        );
-        let _ = writeln!(out, "  \"editor\": {}", json_string(self.editor.as_str()));
-        let _ = writeln!(out, "}}");
-        out
+    /// The file as macbar writes it, which is also how the dotfiles format it.
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self)
+            .map(|json| json + "\n")
+            .map_err(|err| err.to_string())
     }
-
-    /// The preferences as the JSON value the Settings window shows.
-    pub fn to_value(&self) -> Value {
-        let notify = &self.notify;
-        let quiet = &notify.quiet_hours;
-        json!({
-            "icon": self.icon.name(),
-            "checks": {
-                "mac_minutes": self.checks.mac_minutes as u64,
-                "github_minutes": self.checks.github_minutes as u64,
-            },
-            "notify": {
-                "doctor_fails": notify.doctor_fails,
-                "doctor_warns": notify.doctor_warns,
-                "update_passing": notify.update_passing,
-                "login_waiting": notify.login_waiting,
-                "click_opens": notify.click_opens.name(),
-                "quiet_hours": {
-                    "enabled": quiet.enabled,
-                    "from": quiet.from.to_string(),
-                    "to": quiet.to.to_string(),
-                },
-            },
-            "terminal": self.terminal.as_str(),
-            "editor": self.editor.as_str(),
-        })
-    }
-}
-
-fn json_string(value: &str) -> String {
-    let mut out = String::from("\"");
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// A validated selection of a declared terminal and editor.
@@ -429,32 +255,6 @@ impl Settings {
     }
 }
 
-/// An absolute path, such as an argv program.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "PathBuf")]
-pub struct AbsolutePath(PathBuf);
-
-impl AbsolutePath {
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-
-    fn into_path(self) -> PathBuf {
-        self.0
-    }
-}
-
-impl TryFrom<PathBuf> for AbsolutePath {
-    type Error = String;
-
-    fn try_from(path: PathBuf) -> Result<Self, String> {
-        if !path.is_absolute() {
-            return Err(format!("expected an absolute path, got {path:?}"));
-        }
-        Ok(Self(path))
-    }
-}
-
 /// A path relative to the dotfiles checkout, with no `..`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "PathBuf")]
@@ -491,7 +291,7 @@ impl std::fmt::Display for RelativePath {
 }
 
 /// A non-empty display name or open target.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct NonEmpty(String);
 
@@ -513,15 +313,6 @@ impl TryFrom<String> for NonEmpty {
         (!value.trim().is_empty())
             .then_some(Self(value))
             .ok_or_else(|| "must not be empty".to_owned())
-    }
-}
-
-impl Serialize for NonEmpty {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -550,8 +341,8 @@ pub struct Checks {
     pub github_minutes: GithubMinutes,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u64")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u64", into = "u64")]
 #[repr(u64)]
 pub enum MacMinutes {
     Five = 5,
@@ -579,17 +370,14 @@ impl TryFrom<u64> for MacMinutes {
     }
 }
 
-impl Serialize for MacMinutes {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_u64(*self as u64)
+impl From<MacMinutes> for u64 {
+    fn from(minutes: MacMinutes) -> u64 {
+        minutes as u64
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u64")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u64", into = "u64")]
 #[repr(u64)]
 pub enum GithubMinutes {
     Fifteen = 15,
@@ -617,12 +405,9 @@ impl TryFrom<u64> for GithubMinutes {
     }
 }
 
-impl Serialize for GithubMinutes {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_u64(*self as u64)
+impl From<GithubMinutes> for u64 {
+    fn from(minutes: GithubMinutes) -> u64 {
+        minutes as u64
     }
 }
 
@@ -649,15 +434,6 @@ impl Notify {
 pub enum ClickOpens {
     Map,
     Menu,
-}
-
-impl ClickOpens {
-    fn name(self) -> &'static str {
-        match self {
-            ClickOpens::Map => "map",
-            ClickOpens::Menu => "menu",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -748,15 +524,6 @@ pub enum IconStyle {
     Colour,
 }
 
-impl IconStyle {
-    fn name(self) -> &'static str {
-        match self {
-            IconStyle::Template => "template",
-            IconStyle::Colour => "colour",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Actions {
@@ -801,7 +568,10 @@ impl TryFrom<Vec<String>> for Argv {
         let Some(program) = argv.next() else {
             return Err("must not be empty".to_owned());
         };
-        let program = AbsolutePath::try_from(PathBuf::from(program))?.into_path();
+        let program = PathBuf::from(program);
+        if !program.is_absolute() {
+            return Err(format!("expected an absolute path, got {program:?}"));
+        }
         Ok(Argv {
             program,
             args: argv.collect(),

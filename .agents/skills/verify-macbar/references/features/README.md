@@ -29,6 +29,6 @@ This directory is the maintained source for verifying what macbar's menu bar ite
 | menu | [menu.md](menu.md) | The signals the menu lists |
 | actions | [actions.md](actions.md) | Update PR links, terminal actions, Open Map…, Quit macbar |
 | map | [map.md](map.md) | The Map window, rendered headless |
-| windows | [windows.md](windows.md) | Settings tabs and About, rendered headless |
+| windows | [windows.md](windows.md) | The native Settings window and About panel, drawn without showing them |
 | refresh | [refresh.md](refresh.md) | Check now and the checked line |
 | notification | [notification.md](notification.md) | The problem notification |

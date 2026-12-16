@@ -1,12 +1,13 @@
-# Settings and About windows
+# Settings and About
 
-Settings… opens a read-only Rune window with three tabs. General shows the check intervals, menu bar icon style, the declaring file with Edit… (which opens `<checkout>/<declared_in>` in the configured editor) and the checkout. Notifications shows the four notification toggles, what a click opens and quiet hours (or Off). Actions shows the terminal name, the editor and, for each of the four actions, the `mac` command with how it starts (`opens <url or path>` or `runs <program> <args>`). About macbar opens the About window: app icon, version, Rune revision, `mac … --json`, checkout, running generation, and Release notes, ADR 0020 and Log links (Log opens the `--log` file when given). Both use the Map's light or dark theme and Dock icon behaviour.
+Settings… (⌘,) opens a native window with two toolbar panes. General sets the menu bar icon, how often this Mac and GitHub are checked, the terminal the menu's commands run in and the editor files open in, and shows where the settings are saved, with Open File. Notifications sets what notifies, what a click opens and quiet hours. A change is saved in the checkout's preferences file at once and takes effect without a restart. About macbar opens the system's About panel: icon, version, running generation, Rune revision and links to the release notes, the design and the log.
 
 ## Sub-features
 
-- windows.settings: every tab shows the effective values from `--settings`, or the defaults without it; every control is read-only; Edit… opens the declaring file in the configured editor (VS Code or Zed arguments).
-- windows.about: version, Rune revision embedded from `Cargo.lock`, checkout shown with `~`, generation and short revision from `mac status`, and the three links.
-- windows.menu: Settings… (⌘,) and About macbar sit above Quit macbar with their symbols forced visible.
+- windows.settings: each control shows the file's value; a change is written to the file in `docs/settings.md`'s layout and takes effect at once (icon, menu, schedule, notifications, the Map's open button); an edit made to the file shows in the open window.
+- windows.problem: a missing or invalid file disables the form and names the problem, with Open File; a save that fails puts the old value back and says why, and so does an editor that does not open.
+- windows.about: the version, the generation and short revision from `mac status`, the Rune revision from `Cargo.lock`, and the links.
+- windows.dock: the Dock icon shows while the Map or Settings is open; ⌘W closes the window in front and ⌘Q closes both, leaving the menu bar item.
 
 ## How to get to it (user POV)
 
@@ -14,12 +15,11 @@ Settings… opens a read-only Rune window with three tabs. General shows the che
 
 ## Driving it with verify:macbar
 
-Preconditions: none; headless renders open nothing on the desktop.
-
-- `windows --out DIR` renders `settings-general`, `settings-notifications`, `settings-actions` and `about` over `tests/fixtures/settings.json` (or `--settings PATH`) and the map status fixture, light and dark through Rune's `--snap`.
-- The fixture settings exercise `open` and `run` actions, quiet hours and the optional log link; `tests/windows.rs` proves tab switching, Edit…, link targets and errors on a headless runtime.
+- `windows --out DIR` draws every scene over `tests/settings/`, light and dark. Nothing opens on the desktop.
+- `cargo test --test native_windows` presses the real controls: an edit reaches Rust as a whole document, and a control moves only when Rust answers. `tests/store.rs` covers saving.
+- For the whole path, `launch --scenario todo --bundle`, open Settings… from the menu, change a control, and read `~/Library/Caches/macbar-verify/checkout/modules/home/macbar.json`.
 
 ## Gotchas
 
-- The headless renders do not paint the macOS traffic lights; the real window does.
-- The menu rows and tab clicks are covered by `tests/menu.rs` and `tests/windows.rs`; opening the real window from the menu is a desktop capture.
+- In a drawn scene the window is inactive, so its title and traffic lights are grey, and About shows the example's name with a generic icon: only the bundle has macbar's.
+- SwiftUI gives no accessibility tree until an assistive client asks for one, so the test finds the AppKit controls behind the form.

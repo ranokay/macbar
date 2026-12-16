@@ -1,0 +1,8 @@
+strict: true
+# SwiftFormat writes the comma.
+trailing_comma:
+  mandatory_comma: true
+identifier_name:
+  excluded:
+    - to
+    - id

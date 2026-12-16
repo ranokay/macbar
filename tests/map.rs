@@ -328,55 +328,43 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
         ]
     };
     assert_eq!(
-        place::editor_argv(
+        place::editor_args(
             checkout,
             &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
             code
         ),
-        Some(macbar::settings::EditorArgv {
-            program: PathBuf::from("/usr/bin/open"),
-            args: expected_args("/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"),
-        })
+        Some(expected_args(
+            "/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
+        ))
     );
     assert_eq!(
-        place::editor_argv(checkout, &origin(Some("flake.nix"), None), code),
-        Some(macbar::settings::EditorArgv {
-            program: PathBuf::from("/usr/bin/open"),
-            args: expected_args("/Users/me/my dotfiles/flake.nix"),
-        })
+        place::editor_args(checkout, &origin(Some("flake.nix"), None), code),
+        Some(expected_args("/Users/me/my dotfiles/flake.nix"))
     );
     assert_eq!(
-        place::editor_argv(
+        place::editor_args(
             Path::new("/Users/me/work:12"),
             &origin(Some("flake.nix"), Some(3)),
             code
         ),
-        Some(macbar::settings::EditorArgv {
-            program: PathBuf::from("/usr/bin/open"),
-            args: expected_args("/Users/me/work:12/flake.nix"),
-        })
+        Some(expected_args("/Users/me/work:12/flake.nix"))
     );
     assert_eq!(
-        place::editor_argv(checkout, &origin(None, None), code),
+        place::editor_args(checkout, &origin(None, None), code),
         None
     );
 
     let zed = &declared.editors["Zed"];
     assert_eq!(
-        place::editor_argv(
+        place::editor_args(
             checkout,
             &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
             zed
         ),
-        Some(macbar::settings::EditorArgv {
-            program: PathBuf::from("/usr/bin/open"),
-            args: vec![OsString::from(
-                "zed://file/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
-            )],
-        })
+        Some(vec![OsString::from(
+            "zed://file/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
+        )])
     );
-    let open = zed.argv(Path::new("/tmp/macbar.nix"), None);
-    assert_eq!(open.args, vec![OsString::from("zed://file/tmp/macbar.nix")]);
 }
 
 fn press(rt: &mut Runtime<Window>, key: &str) {
@@ -387,7 +375,7 @@ fn press(rt: &mut Runtime<Window>, key: &str) {
 }
 
 fn store() -> SettingsStore {
-    SettingsStore::defaults(PathBuf::from("/Users/me/dotfiles"))
+    SettingsStore::defaults()
 }
 
 fn opened() -> Window {
@@ -450,7 +438,7 @@ fn a_missing_code_is_shown_under_the_button() {
     let mut state = Window::new(
         PathBuf::from("/Users/me/dotfiles"),
         store(),
-        |_, _, _, _| Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+        |name, _, _, _| Err(format!("{name} did not start")),
     );
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
@@ -481,16 +469,14 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
     let args = rt.state.last_opened.clone().expect("code ran");
     // As the thread waiting on `code` reports a non-zero exit.
     let failed = args.clone();
-    assert!(rt.update_if(move |window, tx| {
-        window.open_failed(&failed, "VS Code failed: exit status: 1".to_owned(), tx)
-    }));
+    assert!(rt.update_if(move |window, _| window.open_failed(&failed, "late".to_owned())));
     rt.frame(0.1);
     assert!(rt.find("open-error").is_some(), "a late failure shows");
     press(&mut rt, "item:app:cask:raycast");
     assert_eq!(rt.state.open_error, None, "another item starts clean");
     assert!(rt.find("open-error").is_none());
     assert!(
-        !rt.update_if(move |window, tx| window.open_failed(&args, "late".to_owned(), tx)),
+        !rt.update_if(move |window, _| window.open_failed(&args, "late".to_owned())),
         "a failure for an item no longer selected is dropped"
     );
     assert_eq!(rt.state.open_error, None);
@@ -571,7 +557,7 @@ fn the_map_button_and_open_follow_the_current_store_editor() {
     fs::create_dir_all(preferences_path.parent().expect("parent")).expect("checkout");
     fs::write(&preferences_path, include_str!("settings/preferences.json")).expect("preferences");
     let declared = Declared::parse(include_str!("settings/declared.json")).expect("declared");
-    let store = SettingsStore::new(checkout.clone(), declared).expect("store");
+    let store = SettingsStore::new(&checkout, declared).expect("store");
     let mut state = Window::new(checkout.clone(), store.clone(), |_, _, _, _| Ok(()));
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
@@ -586,18 +572,10 @@ fn the_map_button_and_open_follow_the_current_store_editor() {
         "the button names the current editor"
     );
 
-    let mut value: serde_json::Value =
-        serde_json::from_str(include_str!("settings/preferences.json")).expect("preferences");
-    value["editor"] = serde_json::Value::String("Zed".to_owned());
-    fs::write(
-        &preferences_path,
-        serde_json::to_string_pretty(&value).expect("preferences") + "\n",
-    )
-    .expect("changed preferences");
-    assert!(store.reread());
-    rt.update(|state, _| {
-        assert!(state.settings_changed());
-    });
+    let edit = include_str!("settings/preferences.json")
+        .replace("\"editor\": \"VS Code\"", "\"editor\": \"Zed\"");
+    store.apply(&edit).expect("the edit is saved");
+    assert!(rt.update_if(|window, _| window.has_shown()));
     rt.frame(0.1);
     assert!(
         rt.elements()

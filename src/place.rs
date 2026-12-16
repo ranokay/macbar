@@ -1,12 +1,13 @@
 //! Where an item is declared: finding its name in a doctor row's detail or in
-//! the declaring file, and the editor argv that opens that file at the line.
+//! the declaring file, and the editor arguments that open that file at the line.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
 use crate::inventory::{Inventory, Origin};
-use crate::settings::{Editor, EditorArgv};
+use crate::settings::Editor;
 
 /// Whether `text` holds `needle` as a whole name: no name character touches a
 /// side of it that is itself a name character, so `zed` is not found in
@@ -60,9 +61,9 @@ pub fn resolve_lines(inventory: &mut Inventory, checkout: &Path) {
     }
 }
 
-/// The editor argv that opens the item's declaring file, at its line when one
-/// is known.
-pub fn editor_argv(checkout: &Path, origin: &Origin, editor: &Editor) -> Option<EditorArgv> {
+/// The editor's arguments to open the item's declaring file, at its line when
+/// one is known.
+pub fn editor_args(checkout: &Path, origin: &Origin, editor: &Editor) -> Option<Vec<OsString>> {
     let file = origin.file.as_deref()?;
-    Some(editor.argv(&checkout.join(file), origin.line))
+    Some(editor.args(&checkout.join(file), origin.line))
 }

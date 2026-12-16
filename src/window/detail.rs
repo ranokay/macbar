@@ -118,8 +118,7 @@ pub(super) fn detail(window: &Window, k: &Kit) -> El {
         pane = pane.child(field("Declared in", &place));
     }
     if item.section != Section::Status {
-        let settings = window.store.current();
-        let label = format!("Open in {}", settings.editor_name());
+        let label = format!("Open in {}", window.store.current().editor_name());
         pane = pane.child(
             Button::new(label)
                 .variant(ButtonVariant::Outline)

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use macbar::settings::{
-    AbsolutePath, Argv, GithubMinutes, MacMinutes, NonEmpty, QuietHours, RelativePath, TimeOfDay,
+    Argv, GithubMinutes, MacMinutes, NonEmpty, QuietHours, RelativePath, TimeOfDay,
 };
 
 fn time(text: &str) -> TimeOfDay {
@@ -76,10 +76,6 @@ fn the_validated_newtypes_reject_their_bad_values() {
     assert!(
         TimeOfDay::try_from("8:00".to_owned()).is_err(),
         "empty minutes"
-    );
-    assert!(
-        AbsolutePath::try_from(PathBuf::from("code")).is_err(),
-        "relative command"
     );
     assert!(
         RelativePath::try_from(PathBuf::from("/etc/macbar.nix")).is_err(),

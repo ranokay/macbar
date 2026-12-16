@@ -1,5 +1,5 @@
-//! The About window's facts: version, Rune revision, checkout and the running
-//! generation, kept out of the view so they can be tested without Rune.
+//! What About says about this build and the running generation, kept apart
+//! from the panel so it can be tested without it.
 
 use std::path::Path;
 
@@ -8,10 +8,6 @@ use crate::report::Status;
 
 pub const ADR_URL: &str = "https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md";
 pub const RUNE_REV: &str = env!("RUNE_REV");
-
-pub fn version_line() -> String {
-    format!("Version {} (ad-hoc signed)", env!("CARGO_PKG_VERSION"))
-}
 
 pub fn release_url() -> String {
     format!(
@@ -24,20 +20,15 @@ pub fn rune_rev() -> &'static str {
     short(RUNE_REV, 7)
 }
 
-/// The checkout as the About window shows it, with the home directory as `~`.
-pub fn checkout_display(checkout: &Path) -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    abbreviate_home(checkout, home.as_deref())
-}
-
-pub fn abbreviate_home(checkout: &Path, home: Option<&Path>) -> String {
+/// The path with the home directory as `~`.
+pub fn abbreviate_home(path: &Path, home: Option<&Path>) -> String {
     let Some(home) = home else {
-        return checkout.display().to_string();
+        return path.display().to_string();
     };
-    match checkout.strip_prefix(home) {
+    match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
         Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => checkout.display().to_string(),
+        Err(_) => path.display().to_string(),
     }
 }
 

@@ -20,7 +20,7 @@ const DOCTOR_EXTRA: &str = include_str!("../tests/fixtures/map/doctor-extra.json
 fn init() -> Window {
     let mut state = Window::new(
         PathBuf::from("/Users/me/dotfiles"),
-        SettingsStore::defaults(PathBuf::from("/Users/me/dotfiles")),
+        SettingsStore::defaults(),
         |_, _, _, _| Ok(()),
     );
     let status: Status = serde_json::from_str(STATUS).expect("status fixture");

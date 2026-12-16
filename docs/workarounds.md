@@ -105,26 +105,6 @@ When a reason goes away, delete the code and the entry in the same change.
 - **Check:** review
 - **Reviewed:** 2026-12-15
 
-## WA-008: Rune's default enter/exit fade does not register the layer effects hook
-
-- **Kind:** defect
-- **Upstream:** Rune gives every element a default `Transition::opacity()` enter/exit
-  fade, applied in `runtime/commit/apply.rs` and `runtime/commit/apply/exits.rs` via
-  `unwrap_or_else(Transition::opacity)` without calling `register_layer_effects`.
-  Switching Settings tabs swaps the keyed `pane:<tab>` forms in
-  `src/window/settings.rs`, so both panes paint at opacity below 1 as `Kind::Layer`;
-  `prepare.rs` and [`encode.rs`](https://github.com/anomalyco/rune/blob/3047c48a0c1fbe74e7f9b3408f3f8304f4107b24/crates/rune-render/src/layers/encode.rs#L205)
-  debug-assert without `LAYER_EFFECTS_HOOK`, and release builds drop the layer plan.
-  The implicit default fade misses the registration that explicit builders such as
-  `El::transition` perform.
-- **Here:** `src/main.rs` calls `.prewarm_effects(PrewarmEffects::ISOLATION)`, whose
-  `register_for_effects` registers `LAYER_EFFECTS_HOOK`.
-- **Remove when:** Rune registers `LAYER_EFFECTS_HOOK` when it applies the implicit
-  default enter/exit fade on mount or unmount in `runtime/commit/apply.rs` and
-  `runtime/commit/apply/exits.rs`.
-- **Check:** review
-- **Reviewed:** 2026-12-15
-
 ## WA-009: the Settings window is SwiftUI, linked as a static library
 
 - **Kind:** gap
@@ -132,9 +112,9 @@ When a reason goes away, delete the code and the entry in the same change.
   system's: no grouped `Form`, `Toggle`, `Picker` or `DatePicker`, and no
   toolbar of settings panes. SwiftUI and AppKit are Apple's way to make one
   ([Settings](https://developer.apple.com/design/human-interface-guidelines/settings)).
-- **Here:** `build.rs` compiles `swift/` with the system `swiftc`, and
-  `src/settings_window.rs` calls its four C functions. Rune still runs the app
-  and draws the Map.
+- **Here:** `build.rs` compiles `swift/` with the system `swiftc`, and Rust
+  calls the C functions of `swift/Bridge.swift` (`src/settings_window.rs`,
+  `src/about_panel.rs`). Rune still runs the app and draws the Map.
 - **Remove when:** Rune can show a form of native controls in a window.
 - **Check:** review
 - **Reviewed:** 2026-12-16

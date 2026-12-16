@@ -6,44 +6,42 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 
-use rune::AppHandle;
-
 use crate::mac;
 use crate::settings::{Editor, Launch};
-use crate::window::Window;
 
-/// Runs the configured editor with these arguments and returns once it
-/// started. A non-zero exit is reported to the window when it happens, so the
-/// UI never waits on it.
+/// Hears why an editor failed after it started, on another thread.
+pub type Failed = Box<dyn FnOnce(String) + Send>;
+
+/// Runs the chosen editor with these arguments, without waiting for it. `name`
+/// is what the settings call it, for the two errors: one that keeps it from
+/// starting is returned, and one that ends it later goes to `failed`.
 pub fn open_in_editor(
-    editor: &Editor,
     name: &str,
+    editor: &Editor,
     args: &[OsString],
-    app: Option<AppHandle<Window>>,
-) -> io::Result<()> {
+    failed: Failed,
+) -> Result<(), String> {
     let mut child = mac::spawn(
         Command::new(editor.program())
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null()),
-    )?;
-    let args = args.to_vec();
+    )
+    .map_err(|err| format!("{name} did not start: {err}"))?;
     let name = name.to_owned();
     thread::spawn(move || {
         let error = match child.wait() {
             Ok(status) if status.success() => return,
-            Ok(status) => format!("{name} failed: {status}"),
-            Err(err) => format!("{name} failed: {err}"),
+            Ok(status) => format!("{name} did not open the file: {status}"),
+            Err(err) => format!("{name} did not open the file: {err}"),
         };
         eprintln!("macbar: {error}");
-        if let Some(app) = app {
-            app.update_if(move |window, tx| window.open_failed(&args, error, tx));
-        }
+        failed(error);
     });
     Ok(())
 }
 
-/// Opens a URL, About link or log file with `/usr/bin/open` in the background.
+/// Opens a URL with `/usr/bin/open` in the background.
 pub fn open_background(target: impl Into<OsString>) {
     let target = target.into();
     thread::spawn(move || {
@@ -54,11 +52,6 @@ pub fn open_background(target: impl Into<OsString>) {
             );
         }
     });
-}
-
-/// Opens an About link or log file with `/usr/bin/open`.
-pub fn open_external(target: &OsStr) {
-    open_background(target.to_os_string());
 }
 
 fn open_with_system(target: &OsStr) -> io::Result<()> {
@@ -157,7 +150,29 @@ mod tests {
             ])
             .expect("editor run"),
         };
-        let error = open_in_editor(&editor, "Test", &[], None).expect_err("missing editor");
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        let error =
+            open_in_editor("Test", &editor, &[], Box::new(|_| {})).expect_err("missing editor");
+        assert!(error.starts_with("Test did not start: "), "{error}");
+    }
+
+    #[test]
+    fn an_editor_that_fails_after_it_started_is_reported() {
+        let editor = Editor {
+            bundle_id: NonEmpty::try_from("test.editor".to_owned()).expect("bundle id"),
+            run: EditorRun::try_from(vec!["/usr/bin/false".to_owned(), "{file}".to_owned()])
+                .expect("editor run"),
+        };
+        let (sender, receiver) = mpsc::channel();
+        open_in_editor(
+            "Test",
+            &editor,
+            &[],
+            Box::new(move |error| sender.send(error).expect("the test listens")),
+        )
+        .expect("it starts");
+        let error = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the failure");
+        assert_eq!(error, "Test did not open the file: exit status: 1");
     }
 }

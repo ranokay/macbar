@@ -1,81 +1,79 @@
-//! The glue between the settings store and the native Settings window: the
-//! content it shows, and the handlers it reports edits and failures through.
+//! Joins the settings store and the native Settings window: what the window
+//! shows, and what its edits do.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::about;
 use crate::dock::Dock;
 use crate::launch;
-use crate::settings::Preferences;
+use crate::native;
 use crate::settings_window::{self, App, Content, Handlers};
 use crate::store::SettingsStore;
 
-/// Everything the Settings window shows for the store's current state.
+/// Everything the window shows for the store's current state.
 pub fn content(store: &SettingsStore, error: Option<String>, home: Option<&Path>) -> Content {
     let (settings, problem) = store.state();
     let declared = settings.declared();
-    let preferences: &Preferences = settings.preferences();
+    let file = about::abbreviate_home(store.path(), home);
     Content {
-        preferences: preferences.to_value(),
+        preferences: settings.preferences().clone(),
         terminals: declared
             .terminals
             .iter()
-            .map(|(name, terminal)| App {
-                name: name.clone(),
-                bundle_id: terminal.bundle_id.as_str().to_owned(),
-            })
+            .map(|(name, terminal)| App::new(name, terminal.bundle_id.as_str()))
             .collect(),
         editors: declared
             .editors
             .iter()
-            .map(|(name, editor)| App {
-                name: name.clone(),
-                bundle_id: editor.bundle_id.as_str().to_owned(),
-            })
+            .map(|(name, editor)| App::new(name, editor.bundle_id.as_str()))
             .collect(),
-        file: about::abbreviate_home(&store.preferences_path(), home),
-        problem,
+        problem: problem.map(|problem| format!("{file}: {problem}")),
+        file,
         error,
     }
 }
 
-/// Sets the Settings window's handlers: edits go to the store, opening the
-/// file uses the chosen editor, and closing releases the Dock icon.
-pub fn install(store: &SettingsStore, dock: &Dock, changed: Arc<dyn Fn() + Send + Sync>) {
-    let change_store = store.clone();
-    let change_callback = Arc::clone(&changed);
-    let open_store = store.clone();
-    let closed_dock = dock.clone();
+/// Opens the window, or brings it to the front, with what the store holds.
+pub fn show(store: &SettingsStore) {
+    let store = store.clone();
+    native::on_main(move || settings_window::show(current(&store, None)));
+}
+
+/// Brings an open window up to date. The store is read on the main thread,
+/// where edits arrive, so an update queued earlier never undoes a later one.
+pub fn update(store: &SettingsStore, error: Option<String>) {
+    let store = store.clone();
+    native::on_main(move || settings_window::update(current(&store, error)));
+}
+
+/// Connects the window: an edit goes to the store and then to `changed`, the
+/// file opens in the chosen editor, and closing releases the Dock icon.
+pub fn install(store: &SettingsStore, dock: &Dock, changed: impl Fn() + Send + Sync + 'static) {
+    let edited = store.clone();
+    let opened = store.clone();
+    let dock = dock.clone();
     settings_window::install(Handlers {
-        change: Box::new(move |text| {
-            let error = change_store.apply(text).err();
-            let home = home_dir();
-            let content = content(&change_store, error, home.as_deref());
-            settings_window::update(content);
-            change_callback();
+        change: Box::new(move |edit| {
+            update(&edited, edited.apply(edit).err());
+            changed();
         }),
-        open_file: Box::new(move || {
-            let settings = open_store.current();
-            let editor = settings.editor();
-            let name = settings.editor_name().to_owned();
-            let path = open_store.preferences_path();
-            let error = if !path.exists() {
-                Some(format!("{} does not exist", path.display()))
-            } else {
-                let argv = editor.argv(&path, None);
-                launch::open_in_editor(editor, &name, &argv.args, None)
-                    .err()
-                    .map(|err| format!("{name} did not start: {err}"))
-            };
-            let home = home_dir();
-            let content = content(&open_store, error, home.as_deref());
-            settings_window::update(content);
-        }),
-        closed: Box::new(move || closed_dock.settings_closed()),
+        open_file: Box::new(move || open_file(&opened)),
+        closed: Box::new(move || dock.settings_closed()),
     });
 }
 
-fn home_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(std::path::PathBuf::from)
+fn open_file(store: &SettingsStore) {
+    let settings = store.current();
+    let late = store.clone();
+    let started = launch::open_in_editor(
+        settings.editor_name(),
+        settings.editor(),
+        &settings.editor().args(store.path(), None),
+        Box::new(move |error| update(&late, Some(error))),
+    );
+    update(store, started.err());
+}
+
+fn current(store: &SettingsStore, error: Option<String>) -> Content {
+    content(store, error, std::env::home_dir().as_deref())
 }

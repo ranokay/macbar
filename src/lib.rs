@@ -9,6 +9,7 @@ pub mod launch;
 pub mod mac;
 pub mod map;
 pub mod menu;
+pub mod native;
 pub mod notify;
 pub mod place;
 pub mod refresh;

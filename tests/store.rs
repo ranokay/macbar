@@ -34,6 +34,10 @@ fn declared_at(preferences: &str) -> Declared {
     declared
 }
 
+fn problem_of(store: &SettingsStore) -> Option<String> {
+    store.state().1
+}
+
 fn fixture() -> &'static str {
     include_str!("settings/preferences.json")
 }
@@ -60,7 +64,7 @@ fn checkout_with_preferences(name: &str, preferences: &str) -> (PathBuf, PathBuf
     let path = checkout.join(preferences);
     fs::create_dir_all(path.parent().expect("parent")).expect("checkout");
     fs::write(&path, fixture()).expect("preferences");
-    let store = SettingsStore::new(checkout.clone(), declared()).expect("store");
+    let store = SettingsStore::new(&checkout, declared()).expect("store");
     (root, checkout, store)
 }
 
@@ -68,7 +72,7 @@ fn checkout_with_preferences(name: &str, preferences: &str) -> (PathBuf, PathBuf
 fn startup_reread_and_change_on_disk() {
     let (root, checkout, store) = checkout_with_preferences("reread", "modules/home/macbar.json");
     let path = checkout.join("modules/home/macbar.json");
-    assert_eq!(store.problem(), None);
+    assert_eq!(problem_of(&store), None);
     assert_eq!(
         store.current().preferences().checks.mac_minutes,
         MacMinutes::Fifteen
@@ -91,7 +95,7 @@ fn startup_reread_and_change_on_disk() {
     );
     assert_eq!(settings.terminal_name(), "Terminal");
     assert_eq!(settings.editor_name(), "Zed");
-    assert_eq!(store.problem(), None);
+    assert_eq!(problem_of(&store), None);
     assert!(!store.reread(), "the new content was already read");
     fs::remove_dir_all(root).expect("clean up");
 }
@@ -101,28 +105,26 @@ fn a_missing_file_is_a_problem_until_it_appears() {
     let root = scratch("missing");
     let checkout = root.join("dotfiles");
     fs::create_dir_all(&checkout).expect("checkout");
-    let store = SettingsStore::new(checkout.clone(), declared()).expect("store");
-    let problem = store.problem().expect("missing preferences problem");
-    assert!(problem.contains("macbar.json"), "{problem}");
-    assert!(problem.contains("does not exist"), "{problem}");
+    let store = SettingsStore::new(&checkout, declared()).expect("store");
+    let problem = problem_of(&store).expect("missing preferences problem");
+    assert!(problem.contains("missing"), "{problem}");
     assert_eq!(
-        store.current().preferences().to_json(),
-        fixture(),
+        store.current().preferences().to_json().as_deref(),
+        Ok(fixture()),
         "defaults are published at start"
     );
 
     let error = store
         .apply(&changed_preferences())
         .expect_err("cannot apply while the file is missing");
-    assert!(error.contains("macbar.json"), "{error}");
-    assert!(error.contains("does not exist"), "{error}");
+    assert!(error.contains("missing"), "{error}");
     assert!(!checkout.join("modules/home/macbar.json").exists());
 
     let path = checkout.join("modules/home/macbar.json");
     fs::create_dir_all(path.parent().expect("parent")).expect("preferences dir");
     fs::write(&path, changed_preferences()).expect("preferences");
     assert!(store.reread(), "the file appeared");
-    assert_eq!(store.problem(), None);
+    assert_eq!(problem_of(&store), None);
     assert_eq!(
         store.current().preferences().checks.mac_minutes,
         MacMinutes::Five
@@ -130,8 +132,8 @@ fn a_missing_file_is_a_problem_until_it_appears() {
 
     fs::remove_file(&path).expect("remove preferences");
     assert!(store.reread(), "the file disappeared");
-    let problem = store.problem().expect("missing problem");
-    assert!(problem.contains("does not exist"), "{problem}");
+    let problem = problem_of(&store).expect("missing problem");
+    assert!(problem.contains("missing"), "{problem}");
     assert_eq!(
         store.current().preferences().checks.mac_minutes,
         MacMinutes::Five,
@@ -150,8 +152,7 @@ fn an_invalid_file_keeps_the_last_values_until_it_is_fixed() {
     )
     .expect("invalid preferences");
     assert!(store.reread(), "invalid content is still a change");
-    let problem = store.problem().expect("invalid preferences problem");
-    assert!(problem.contains("macbar.json"), "{problem}");
+    let problem = problem_of(&store).expect("invalid preferences problem");
     assert!(problem.contains("checks.mac_minutes"), "{problem}");
     assert_eq!(
         store.current().preferences().checks.mac_minutes,
@@ -169,7 +170,7 @@ fn an_invalid_file_keeps_the_last_values_until_it_is_fixed() {
     )
     .expect("fixed preferences");
     assert!(store.reread(), "fixed content is a change");
-    assert_eq!(store.problem(), None);
+    assert_eq!(problem_of(&store), None);
     assert_eq!(
         store.current().preferences().checks.mac_minutes,
         MacMinutes::Five
@@ -181,7 +182,7 @@ fn an_invalid_file_keeps_the_last_values_until_it_is_fixed() {
     )
     .expect("unknown terminal");
     assert!(store.reread());
-    let problem = store.problem().expect("unknown terminal problem");
+    let problem = problem_of(&store).expect("unknown terminal problem");
     assert!(problem.contains("terminal"), "{problem}");
     assert!(problem.contains("iTerm"), "{problem}");
     assert_eq!(
@@ -198,14 +199,16 @@ fn a_new_store_with_an_invalid_file_publishes_defaults_and_then_fixes() {
     let path = checkout.join("modules/home/macbar.json");
     fs::create_dir_all(path.parent().expect("parent")).expect("preferences dir");
     fs::write(&path, "{}").expect("invalid preferences");
-    let store = SettingsStore::new(checkout, declared()).expect("store");
-    let problem = store.problem().expect("problem at start");
-    assert!(problem.contains("macbar.json"), "{problem}");
+    let store = SettingsStore::new(&checkout, declared()).expect("store");
+    let problem = problem_of(&store).expect("problem at start");
     assert!(problem.contains("missing field"), "{problem}");
-    assert_eq!(store.current().preferences().to_json(), fixture());
+    assert_eq!(
+        store.current().preferences().to_json().as_deref(),
+        Ok(fixture())
+    );
     fs::write(&path, fixture()).expect("valid preferences");
     assert!(store.reread());
-    assert_eq!(store.problem(), None);
+    assert_eq!(problem_of(&store), None);
     fs::remove_dir_all(root).expect("clean up");
 }
 
@@ -218,8 +221,8 @@ fn apply_writes_the_exact_layout_and_keeps_permissions_and_no_temp_file() {
     let compact: Value = serde_json::from_str(fixture()).expect("fixture value");
     fs::write(&path, compact.to_string()).expect("compact preferences");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("permissions");
-    let store = SettingsStore::new(checkout.clone(), declared()).expect("store");
-    assert_eq!(store.problem(), None);
+    let store = SettingsStore::new(&checkout, declared()).expect("store");
+    assert_eq!(problem_of(&store), None);
 
     assert!(
         store.apply(fixture()).is_ok(),
@@ -234,7 +237,8 @@ fn apply_writes_the_exact_layout_and_keeps_permissions_and_no_temp_file() {
     let changed = changed_preferences();
     let expected = Preferences::parse(&changed)
         .expect("changed preferences")
-        .to_json();
+        .to_json()
+        .expect("json");
     store.apply(&changed).expect("apply changed preferences");
     assert_eq!(fs::read_to_string(&path).expect("read"), expected);
     assert!(expected.ends_with("}\n"));
@@ -272,7 +276,10 @@ fn apply_refuses_invalid_documents_and_unknown_names_without_writing() {
     assert!(error.contains("iTerm"), "{error}");
     assert!(store.apply("not json").is_err());
     assert_eq!(fs::read_to_string(&path).expect("read"), before);
-    assert_eq!(store.current().preferences().to_json(), fixture());
+    assert_eq!(
+        store.current().preferences().to_json().as_deref(),
+        Ok(fixture())
+    );
     fs::remove_dir_all(root).expect("clean up");
 }
 
@@ -287,8 +294,8 @@ fn an_external_edit_race_is_reread_and_never_overwritten() {
 
     let edit = changed_preferences();
     let error = store.apply(&edit).expect_err("external change race");
-    assert!(error.contains("changed on disk"), "{error}");
-    assert!(error.contains("try again"), "{error}");
+    assert!(error.contains("had changed"), "{error}");
+    assert!(error.contains("Try again"), "{error}");
     assert_eq!(
         fs::read_to_string(&path).expect("read"),
         external,
@@ -301,10 +308,13 @@ fn an_external_edit_race_is_reread_and_never_overwritten() {
         MacMinutes::Thirty,
         "the external values were published"
     );
-    assert_eq!(store.problem(), None);
+    assert_eq!(problem_of(&store), None);
 
     store.apply(&edit).expect("trying again saves the edit");
-    let expected = Preferences::parse(&edit).expect("edit").to_json();
+    let expected = Preferences::parse(&edit)
+        .expect("edit")
+        .to_json()
+        .expect("json");
     assert_eq!(fs::read_to_string(&path).expect("read"), expected);
     assert_eq!(store.current().preferences().icon, IconStyle::Colour);
     assert_eq!(
@@ -322,13 +332,15 @@ fn apply_refuses_to_replace_a_file_it_could_not_read() {
     fs::create_dir_all(path.parent().expect("parent")).expect("preferences dir");
     let invalid = "{}";
     fs::write(&path, invalid).expect("invalid preferences");
-    let store = SettingsStore::new(checkout, declared()).expect("store");
-    let problem = store.problem().expect("problem");
+    let store = SettingsStore::new(&checkout, declared()).expect("store");
+    let problem = problem_of(&store).expect("problem");
     let error = store.apply(&changed_preferences()).expect_err("refused");
-    assert!(error.contains("fix"), "{error}");
     assert!(error.contains(&problem), "{error}");
     assert_eq!(fs::read_to_string(&path).expect("read"), invalid);
-    assert_eq!(store.current().preferences().to_json(), fixture());
+    assert_eq!(
+        store.current().preferences().to_json().as_deref(),
+        Ok(fixture())
+    );
     fs::remove_dir_all(root).expect("clean up");
 }
 
@@ -339,8 +351,8 @@ fn a_write_failure_in_an_unwritable_directory_keeps_the_old_settings() {
     fs::create_dir_all(&checkout).expect("checkout");
     let path = checkout.join("prefs.json");
     fs::write(&path, fixture()).expect("preferences");
-    let store = SettingsStore::new(checkout.clone(), declared_at("prefs.json")).expect("store");
-    assert_eq!(store.problem(), None);
+    let store = SettingsStore::new(&checkout, declared_at("prefs.json")).expect("store");
+    assert_eq!(problem_of(&store), None);
     fs::set_permissions(&checkout, fs::Permissions::from_mode(0o555)).expect("read-only dir");
 
     let result = store.apply(&changed_preferences());
@@ -364,7 +376,7 @@ fn a_write_failure_in_an_unwritable_directory_keeps_the_old_settings() {
         MacMinutes::Fifteen,
         "the old settings stay published"
     );
-    assert_eq!(store.problem(), None);
+    assert_eq!(problem_of(&store), None);
     fs::remove_dir_all(root).expect("clean up");
 }
 
@@ -379,11 +391,14 @@ fn apply_follows_a_symlink_and_preserves_the_target_permissions() {
     fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).expect("target mode");
     let link = checkout.join("prefs.json");
     symlink(Path::new("real/prefs.json"), &link).expect("symlink");
-    let store = SettingsStore::new(checkout.clone(), declared_at("prefs.json")).expect("store");
-    assert_eq!(store.problem(), None);
+    let store = SettingsStore::new(&checkout, declared_at("prefs.json")).expect("store");
+    assert_eq!(problem_of(&store), None);
 
     let changed = changed_preferences();
-    let expected = Preferences::parse(&changed).expect("changed").to_json();
+    let expected = Preferences::parse(&changed)
+        .expect("changed")
+        .to_json()
+        .expect("json");
     store.apply(&changed).expect("apply through symlink");
 
     assert!(

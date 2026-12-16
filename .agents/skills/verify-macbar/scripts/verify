@@ -89,7 +89,7 @@ commands() {
     {"name": "doctor", "destructive": false, "description": "Report the macbar this skill started: pid, scenario, settings, state, menu bar position, cua-driver permissions"},
     {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|map|live] [--bundle] [--settings PATH]"},
     {"name": "map", "destructive": false, "description": "Render the Map window headless from tests/fixtures/map, no desktop involved: map --out DIR [--scene NAME]... [--theme light|dark]..."},
-    {"name": "windows", "destructive": false, "description": "Render the Settings tabs and About headless from tests/fixtures/settings.json, no desktop involved: windows --out DIR [--settings PATH] [--scene NAME]... [--theme light|dark]..."},
+    {"name": "windows", "destructive": false, "description": "Render the native Settings window, its error states and About, without showing them: windows --out DIR [--scene NAME]... [--theme light|dark]..."},
     {"name": "open-menu", "destructive": true, "description": "Click the menu bar item through cua-driver so its native menu opens"},
     {"name": "open-submenu", "destructive": true, "description": "Click the row of the open menu whose text contains LABEL so its submenu opens: open-submenu LABEL"},
     {"name": "screenshot", "destructive": false, "description": "With a menu open, capture its windows alone; with none, crop the menu bar around the item: screenshot --out FILE"},
@@ -139,7 +139,7 @@ launch() {
 	*) refuse "unknown scenario $scenario" "mise run verify:macbar -- launch --scenario todo" ;;
 	esac
 	if [ -n "$settings" ]; then
-		[ -f "$settings" ] || refuse "--settings $settings does not exist" "mise run verify:macbar -- launch --scenario todo --settings tests/fixtures/settings.json"
+		[ -f "$settings" ] || refuse "--settings $settings does not exist" "mise run verify:macbar -- launch --scenario todo --settings tests/settings/declared.json"
 		settings=$(cd "$(dirname "$settings")" && pwd)/$(basename "$settings")
 	fi
 	if [ "$dry" = true ]; then
@@ -163,7 +163,10 @@ launch() {
 		checkout=$HOME/dotfiles
 	else
 		mac=$scripts/fake-mac
-		checkout=$root
+		# Its own checkout, so the Settings window has a file to edit.
+		checkout=$state/checkout
+		mkdir -p "$checkout/modules/home"
+		cp "$root/tests/settings/preferences.json" "$checkout/modules/home/macbar.json"
 	fi
 	printf '%s\n' "$scenario" >"$state/scenario"
 	printf '%s\n' "$binary" >"$state/binary"
@@ -288,14 +291,13 @@ menu_click() {
 	reply "\"ok\": true, \"command\": $(str "$name")"
 }
 
-# Headless renders of an example over its fixtures through Rune's --snap:
-# nothing opens on the desktop, so this never shows the user's windows. The
-# scenes are the example's own (`--list-scenes`), so this never lists them.
-# KIND is map or windows; windows renders each scene at its own page size.
+# Renders of the example KIND, map or windows, over its fixtures: nothing
+# opens on the desktop, so this never shows the user's windows. The scenes are
+# the example's own (`--list-scenes`), so this never lists them.
 render() {
-	local kind=$1 example_name=$2 sample=$3
-	shift 3
-	local out="" scenes="" themes="" settings="" dry=false
+	local kind=$1 sample=$2
+	shift 2
+	local out="" scenes="" themes="" dry=false
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--out)
@@ -319,11 +321,6 @@ render() {
 			esac
 			shift 2
 			;;
-		--settings)
-			[ "$kind" = windows ] || refuse "--settings is only for windows" "mise run verify:macbar -- $kind --out DIR"
-			settings=${2:?--settings needs a path}
-			shift 2
-			;;
 		--dry-run)
 			dry=true
 			shift
@@ -332,23 +329,18 @@ render() {
 		esac
 	done
 	[ -n "$out" ] || refuse "$kind needs --out DIR" "mise run verify:macbar -- $kind --out \"\$(evidence path)\""
-	if [ -n "$settings" ]; then
-		[ -f "$settings" ] || refuse "--settings $settings does not exist" "mise run verify:macbar -- $kind --out DIR --settings tests/fixtures/settings.json"
-		settings=$(cd "$(dirname "$settings")" && pwd)/$(basename "$settings")
-	fi
 	themes=${themes:-light dark}
 	# A dry run checks the arguments as the real run does except scene names: it
 	# builds nothing, so it can't list the example's scenes. null means every
 	# one, and only the real run refuses an unknown scene, before it renders any.
 	if [ "$dry" = true ]; then
-		local planned=null planned_settings=null
+		local planned=null
 		[ -z "$scenes" ] || planned=$(words "$scenes")
-		[ -z "$settings" ] || planned_settings=$(str "$settings")
-		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $planned, \"themes\": $(words "$themes"), \"settings\": $planned_settings"
+		reply "\"ok\": true, \"dry_run\": true, \"scenes\": $planned, \"themes\": $(words "$themes")"
 		return
 	fi
-	cargo build --locked --manifest-path "$root/Cargo.toml" --example "$example_name" >&2
-	local example=$root/target/debug/examples/$example_name known scene theme file renders="" count=0
+	cargo build --locked --manifest-path "$root/Cargo.toml" --example "$kind" >&2
+	local example=$root/target/debug/examples/$kind known scene theme file renders="" count=0
 	known=$("$example" --list-scenes | paste -s -d ' ' -)
 	for scene in $scenes; do
 		case " $known " in
@@ -361,16 +353,8 @@ render() {
 	for scene in $scenes; do
 		for theme in $themes; do
 			file=$out/$kind-$scene-$theme.png
-			local args=(--snap "$file" --scene "$scene" --theme "$theme")
-			local retry="cargo run --example $example_name -- --snap OUT.png --scene $scene --theme $theme"
-			if [ -n "$settings" ]; then
-				args+=(--settings "$settings")
-				retry="$retry --settings $(printf '%q' "$settings")"
-			fi
-			args+=(--settle)
-			retry="$retry --settle"
-			"$example" "${args[@]}" >&2 ||
-				refuse "rendering $scene in $theme failed after $count renders" "$retry"
+			"$example" --snap "$file" --scene "$scene" --theme "$theme" --settle >&2 ||
+				refuse "rendering $scene in $theme failed after $count renders" "cargo run --example $kind -- --snap OUT.png --scene $scene --theme $theme --settle"
 			renders="$renders${renders:+, }$(str "$file")"
 			count=$((count + 1))
 		done
@@ -379,11 +363,11 @@ render() {
 }
 
 map() {
-	render map map apps "$@"
+	render map apps "$@"
 }
 
 windows() {
-	render windows windows settings-general "$@"
+	render windows settings-general "$@"
 }
 
 stop() {

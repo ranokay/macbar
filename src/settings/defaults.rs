@@ -13,23 +13,9 @@ const DEFAULT_PREFERENCES: &str = "modules/home/macbar.json";
 
 impl Default for Settings {
     fn default() -> Self {
-        let terminal = warp_terminal();
-        let editor = vscode_editor();
-        let declared = Declared {
-            preferences: RelativePath(PathBuf::from(DEFAULT_PREFERENCES)),
-            terminals: BTreeMap::from([("Warp".to_owned(), terminal.clone())]),
-            editors: BTreeMap::from([
-                ("VS Code".to_owned(), editor.clone()),
-                ("Zed".to_owned(), zed_editor()),
-            ]),
-        };
+        let declared = Declared::default();
         let preferences = declared.default_preferences();
-        Settings {
-            declared,
-            preferences,
-            terminal,
-            editor,
-        }
+        Settings::new(declared, preferences).expect("the defaults name declared apps")
     }
 }
 

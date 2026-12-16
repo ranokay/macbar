@@ -2,7 +2,6 @@
 //! The Settings and About windows are native (`settings_window`, `about_panel`).
 
 use std::ffi::OsString;
-use std::io;
 use std::path::PathBuf;
 
 use rune::{AppHandle, Cx, El, KeyEvent, QuitReason, QuitResponse, TextEdit, Tx};
@@ -10,8 +9,11 @@ use rune_kit::shell::{self, PaneState};
 
 use crate::dock::Dock;
 use crate::inventory::Inventory;
+use crate::launch::Failed;
 use crate::mac::Reading;
 use crate::map::{Item, Section};
+use crate::menu::{Action, OnAction};
+use crate::native;
 use crate::place;
 use crate::report::{DoctorRow, Status};
 use crate::settings::Editor;
@@ -20,10 +22,8 @@ use crate::store::SettingsStore;
 mod detail;
 mod map;
 
-/// Runs the configured editor with these arguments and returns once it
-/// started. Given the app, it reports a later failure back through
-/// [`Window::open_failed`]. A no-op in tests and renders.
-pub type OpenFile = fn(&Editor, &str, &[OsString], Option<AppHandle<Window>>) -> io::Result<()>;
+/// [`crate::launch::open_in_editor`], or a stand-in for it in tests and renders.
+pub type OpenFile = fn(&str, &Editor, &[OsString], Failed) -> Result<(), String>;
 
 pub const SIZE: (f32, f32) = (1100.0, 700.0);
 pub const MIN_SIZE: (f32, f32) = (760.0, 460.0);
@@ -50,6 +50,8 @@ pub struct Window {
     pub app: Option<AppHandle<Window>>,
     /// The Dock icon owner, told when the Map closes.
     pub dock: Option<Dock>,
+    /// Runs what the app menu's About and Settings… ask for.
+    pub on_action: Option<OnAction>,
 }
 
 impl Window {
@@ -71,6 +73,7 @@ impl Window {
             open_file,
             app: None,
             dock: None,
+            on_action: None,
         };
         window.rebuild();
         window
@@ -96,9 +99,9 @@ impl Window {
         true
     }
 
-    /// Marks the Map for a re-render after settings changed; false while the
-    /// Map has never shown, so its first render reads the current settings.
-    pub fn settings_changed(&mut self) -> bool {
+    /// Whether the Map has shown something: the first time it opens it reads
+    /// the inventory and the settings itself.
+    pub fn has_shown(&self) -> bool {
         self.inventory.is_some()
     }
 
@@ -153,28 +156,38 @@ impl Window {
 
     pub fn open_selected(&mut self) {
         let settings = self.store.current();
-        let editor = settings.editor().clone();
-        let name = settings.editor_name().to_owned();
-        let Some(argv) = self
+        let editor = settings.editor();
+        let Some(args) = self
             .selected_item()
-            .and_then(|item| place::editor_argv(&self.checkout, &item.origin, &editor))
+            .and_then(|item| place::editor_args(&self.checkout, &item.origin, editor))
         else {
             return;
         };
-        self.open_error = (self.open_file)(&editor, &name, &argv.args, self.app.clone())
-            .err()
-            .map(|err| format!("{name} did not start: {err}"));
-        self.last_opened = Some(argv.args);
+        let app = self.app.clone();
+        let opened = args.clone();
+        let failed: Failed = Box::new(move |error| {
+            if let Some(app) = app {
+                app.update_if(move |window, _| window.open_failed(&opened, error));
+            }
+        });
+        self.open_error = (self.open_file)(settings.editor_name(), editor, &args, failed).err();
+        self.last_opened = Some(args);
     }
 
     /// Records that the editor with `args` failed after it started. A failure
     /// for a file no longer shown is dropped; returns whether it was shown.
-    pub fn open_failed(&mut self, args: &[OsString], error: String, _: &mut Tx) -> bool {
+    pub fn open_failed(&mut self, args: &[OsString], error: String) -> bool {
         if self.last_opened.as_deref() == Some(args) {
             self.open_error = Some(error);
             true
         } else {
             false
+        }
+    }
+
+    pub fn act(&self, action: Action) {
+        if let Some(on_action) = &self.on_action {
+            on_action(action);
         }
     }
 
@@ -191,23 +204,18 @@ pub fn closed(window: &mut Window, _: &mut Tx) {
     }
 }
 
-/// ⌘Q and the Dock's Quit close the Map: macbar stays in the menu bar, and its
-/// menu's Quit ends it. Logout, restart and shutdown still quit.
-pub fn quit_request(_: &mut Window, reason: QuitReason, tx: &mut Tx) -> QuitResponse {
+/// ⌘Q and the Dock's Quit close the windows: macbar stays in the menu bar, and
+/// its menu's Quit ends it. Logout, restart and shutdown still quit.
+pub fn quit_request(_: &mut Window, reason: QuitReason, _: &mut Tx) -> QuitResponse {
     if reason == QuitReason::User {
-        tx.close_window();
-        crate::settings_window::close();
+        native::close_windows();
         QuitResponse::Defer
     } else {
         QuitResponse::Quit
     }
 }
 
-pub fn on_key(window: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if event.is_command('w') {
-        tx.close_window();
-        return true;
-    }
+pub fn on_key(window: &mut Window, event: &KeyEvent, _: &mut Tx) -> bool {
     if shell::is_sidebar_toggle(event) {
         window.sidebar.toggle();
         return true;

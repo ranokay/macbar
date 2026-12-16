@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::mac::{Failure, Reading};
@@ -101,6 +102,9 @@ pub enum Action {
     CheckNow,
     Quit,
 }
+
+/// Carries an [`Action`] out, from any thread.
+pub type OnAction = Arc<dyn Fn(Action) + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionName {

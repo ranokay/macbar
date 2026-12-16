@@ -10,7 +10,7 @@ A menu bar status item and a visual map of one Mac's nix-darwin configuration ([
 
 - Show at a glance whether the Mac matches `main` and whether anything needs attention: a doctor finding, low disk, commits not applied, a green update PR.
 - Make the configuration visible without reading Nix files: every app and tool by source, every macOS setting and why it is set, the agents and MCP servers, the background services, and the file that declares each.
-- Read the settings the dotfiles declare (`--settings`) and the preferences file they name: check intervals, which doctor and update transitions notify, quiet hours, what a notification click opens, how the four terminal actions start (an `open` target or a direct `run` argv), which terminal and editor the windows use, and the menu bar icon style. The Settings window edits the preferences file and opens it in the chosen editor; About shows the version, Rune revision, checkout, running generation and links.
+- Read the terminals and editors the dotfiles declare (`--settings`) and the preferences file they name: check intervals, which doctor and update transitions notify, quiet hours, what a notification click opens, the menu bar icon style, and which terminal and editor to use. The native Settings window edits the preferences file, and a change there or in an editor takes effect at once. The About panel shows the version, running generation, Rune revision and links.
 - Validate both settings files with `--check-settings <path> --checkout <checkout>`, so the dotfiles gate can check what it generates.
 
 ## Non-goals

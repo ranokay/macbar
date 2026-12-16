@@ -34,12 +34,8 @@ fn the_rune_revision_comes_from_the_lockfile() {
 }
 
 #[test]
-fn the_version_lines_use_the_package_version() {
+fn the_links_name_this_version_and_the_decision() {
     let version = env!("CARGO_PKG_VERSION");
-    assert_eq!(
-        about::version_line(),
-        format!("Version {version} (ad-hoc signed)")
-    );
     assert_eq!(
         about::release_url(),
         format!("https://github.com/ranokay/macbar/releases/tag/v{version}")

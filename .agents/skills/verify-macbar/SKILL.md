@@ -15,10 +15,10 @@ The menu bar is on the user's real desktop. Drive only the macbar this skill sta
 mise run verify:macbar -- launch --scenario todo            # debug build, fixture answers
 mise run verify:macbar -- launch --scenario problem --bundle # Macbar.app, for the notification
 mise run verify:macbar -- launch --scenario live             # the real `mac` and ~/dotfiles
-mise run verify:macbar -- launch --scenario todo --settings FILE # pass a settings file
+mise run verify:macbar -- launch --scenario todo --settings FILE # other terminals and editors
 ```
 
-Scenarios `clear`, `todo`, `problem`, `unknown` and `map` answer `mac status|doctor|updates|inventory --json` from `tests/fixtures/<scenario>/` through `scripts/fake-mac` (a scenario without an inventory answers with `map`'s); `live` runs the real `mac` with `~/dotfiles` as the checkout (`mac doctor` and `mac updates` take seconds to minutes). `--settings FILE` passes a settings file (see `docs/settings.md`); without it macbar uses its defaults. Launch is ready when it prints the doctor JSON: macbar has read every signal and logged its position. A second launch refuses while the first runs.
+Scenarios `clear`, `todo`, `problem`, `unknown` and `map` answer `mac status|doctor|updates|inventory --json` from `tests/fixtures/<scenario>/` through `scripts/fake-mac` (a scenario without an inventory answers with `map`'s); `live` runs the real `mac` with `~/dotfiles` as the checkout (`mac doctor` and `mac updates` take seconds to minutes). A fixture scenario gets its own checkout, `~/Library/Caches/macbar-verify/checkout`, whose `modules/home/macbar.json` starts as `tests/settings/preferences.json` at every launch: the Settings window edits it, and an edit to the file shows within 5 seconds. `live` edits the real one in `~/dotfiles`. `--settings FILE` passes other declared settings (see `docs/settings.md`); without it macbar uses its defaults. Launch is ready when it prints the doctor JSON: macbar has read every signal and logged its position. A second launch refuses while the first runs.
 
 ## Doctor
 
@@ -53,14 +53,14 @@ Renders the Map window headless from `tests/fixtures/map/` through `examples/map
 
 ```sh
 mise run verify:macbar -- windows --out DIR
-mise run verify:macbar -- windows --out DIR --scene settings-actions --theme dark
+mise run verify:macbar -- windows --out DIR --scene settings-problem --theme dark
 ```
 
-Renders the Settings tabs (`settings-general`, `settings-notifications`, `settings-actions`) and `about` headless from `tests/fixtures/settings.json` (or `--settings PATH`) and the map status fixture through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`). Each scene renders at its own page size: Settings at `560x316` (General), `560x300` (Notifications) and `560x380` (Actions); About at `360x356`. The scenes are in [references/features/windows.md](references/features/windows.md).
+Draws the native Settings window (`settings-general`, `settings-notifications`, and General with a file it cannot read, `settings-problem`, or a save that failed, `settings-error`) and the About panel (`about`) through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`), each at the window's own size. AppKit draws them in a process that may not come to the front, so nothing appears on the desktop. The scenes are in [references/features/windows.md](references/features/windows.md).
 
 ## Evidence
 
-The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark; a Settings or About change is the `windows` renders, light and dark. A coloured icon is captured from a `launch --settings` file whose `icon` is `"colour"`. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu or the menu bar only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
+The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark; a Settings or About change is the `windows` renders, light and dark. For a coloured icon, set `icon` to `"colour"` in the launched macbar's preferences file. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu or the menu bar only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
 
 ## Cleanup
 

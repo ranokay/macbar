@@ -1,7 +1,7 @@
 //! The refresh thread: reads `mac`, applies the live settings, draws the menu
 //! bar item and tells the open windows what changed.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -20,7 +20,6 @@ use crate::report::{DoctorRow, Status, Updates};
 use crate::schedule::{Due, Observation, Schedule};
 use crate::settings::IconStyle;
 use crate::settings_control;
-use crate::settings_window;
 use crate::signals::{Light, Signals};
 use crate::status_item::StatusItem;
 use crate::store::SettingsStore;
@@ -61,7 +60,6 @@ pub fn run(
     sender: Sender<Message>,
     receiver: Receiver<Message>,
 ) {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
     let initial = store.current();
     let mut schedule = Schedule::new(
         initial.preferences().checks.mac_minutes.duration(),
@@ -72,10 +70,10 @@ pub fn run(
     let mut shown = Shown::default();
     let mut system = None;
     loop {
-        let mut wake = false;
+        let mut edited = false;
         match receiver.recv_timeout(TICK) {
             Ok(Message::CheckNow) => schedule.check_now(),
-            Ok(Message::SettingsChanged) => wake = true,
+            Ok(Message::SettingsChanged) => edited = true,
             Ok(Message::Local(status, doctor)) => {
                 running.local = false;
                 report(Subcommand::Status, &status);
@@ -99,12 +97,12 @@ pub fn run(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        let file_changed = store.reread();
-        if file_changed {
-            settings_window::update(settings_control::content(&store, None, home.as_deref()));
+        let reread = store.reread();
+        if reread {
+            settings_control::update(&store, None);
         }
-        if wake || file_changed {
-            app.update_if(|window, _| window.settings_changed());
+        if edited || reread {
+            app.update_if(|window, _| window.has_shown());
         }
         let settings = store.current();
         let preferences = settings.preferences();
@@ -165,7 +163,7 @@ fn reload_map(app: &AppHandle<Window>, mac: &Mac) {
     thread::spawn(move || {
         let inventory = read_inventory(&mac);
         app.update_if(move |window, _| {
-            let shown = window.inventory.is_some();
+            let shown = window.has_shown();
             if shown {
                 window.set_inventory(inventory);
             }
@@ -221,7 +219,7 @@ fn joined<T>(result: thread::Result<Reading<T>>, subcommand: Subcommand) -> Read
     })
 }
 
-fn send(sender: &Sender<Message>, message: Message) {
+pub fn send(sender: &Sender<Message>, message: Message) {
     if sender.send(message).is_err() {
         eprintln!("macbar: the refresh thread has stopped");
     }

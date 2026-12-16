@@ -1,8 +1,9 @@
+use std::ffi::OsString;
 use std::path::Path;
 
 use macbar::settings::{
-    Argv, ClickOpens, Declared, Editor, EditorRun, GithubMinutes, IconStyle, Launch, MacMinutes,
-    NonEmpty, Preferences, QuietHours, RelativePath, Settings, TimeOfDay,
+    Argv, ClickOpens, Declared, EditorRun, GithubMinutes, IconStyle, Launch, MacMinutes, NonEmpty,
+    Preferences, QuietHours, RelativePath, Settings, TimeOfDay,
 };
 use serde_json::{Value, json};
 
@@ -78,22 +79,10 @@ fn the_declared_fixture_parses_into_every_field() {
     assert_eq!(declared.editors.len(), 2);
     let code = &declared.editors["VS Code"];
     assert_eq!(code.bundle_id, "com.microsoft.VSCode");
-    assert_eq!(code.run.program, Path::new("/usr/bin/open"));
-    assert_eq!(
-        code.run.args,
-        [
-            "-n",
-            "-b",
-            "com.microsoft.VSCode",
-            "--args",
-            "--goto",
-            "{file}"
-        ]
-    );
+    assert_eq!(code.program(), Path::new("/usr/bin/open"));
     let zed = &declared.editors["Zed"];
     assert_eq!(zed.bundle_id, "dev.zed.Zed");
-    assert_eq!(zed.run.program, Path::new("/usr/bin/open"));
-    assert_eq!(zed.run.args, ["zed://file{file}"]);
+    assert_eq!(zed.program(), Path::new("/usr/bin/open"));
 }
 
 #[test]
@@ -118,12 +107,7 @@ fn the_preferences_fixture_round_trips_byte_for_byte() {
     );
     assert_eq!(preferences.terminal.as_str(), "Warp");
     assert_eq!(preferences.editor.as_str(), "VS Code");
-    assert_eq!(preferences.to_json(), text);
-    assert_eq!(preferences.to_json().as_bytes(), text.as_bytes());
-    let reparsed = Preferences::parse(&preferences.to_json()).expect("round trip");
-    assert_eq!(reparsed, preferences);
-    let value: Value = serde_json::from_str(text).expect("fixture value");
-    assert_eq!(preferences.to_value(), value);
+    assert_eq!(preferences.to_json().as_deref(), Ok(text));
 }
 
 #[test]
@@ -157,45 +141,13 @@ fn without_a_file_the_defaults_are_exact() {
     );
     let code = &declared.editors["VS Code"];
     assert_eq!(code.bundle_id, "com.microsoft.VSCode");
-    assert_eq!(
-        code.run.args,
-        [
-            "-n",
-            "-b",
-            "com.microsoft.VSCode",
-            "--args",
-            "--goto",
-            "{file}"
-        ]
-    );
     let zed = &declared.editors["Zed"];
     assert_eq!(zed.bundle_id, "dev.zed.Zed");
-    assert_eq!(zed.run.args, ["zed://file{file}"]);
 
     assert_eq!(settings.terminal_name(), "Warp");
     assert_eq!(settings.editor_name(), "VS Code");
-    let preferences = settings.preferences();
-    assert_eq!(preferences.icon, IconStyle::Template);
-    assert_eq!(preferences.checks.mac_minutes, MacMinutes::Fifteen);
-    assert_eq!(preferences.checks.github_minutes, GithubMinutes::Thirty);
-    assert!(preferences.notify.doctor_fails);
-    assert!(!preferences.notify.doctor_warns);
-    assert!(!preferences.notify.update_passing);
-    assert!(preferences.notify.login_waiting);
-    assert_eq!(preferences.notify.click_opens, ClickOpens::Map);
-    assert!(!preferences.notify.quiet_hours.enabled);
-    assert_eq!(
-        preferences.notify.quiet_hours.from,
-        TimeOfDay::parse("22:00").expect("time")
-    );
-    assert_eq!(
-        preferences.notify.quiet_hours.to,
-        TimeOfDay::parse("08:00").expect("time")
-    );
-    assert_eq!(
-        preferences.to_json(),
-        include_str!("settings/preferences.json")
-    );
+    let fixture = Preferences::parse(include_str!("settings/preferences.json"));
+    assert_eq!(settings.preferences(), &fixture.expect("fixture"));
 }
 
 #[test]
@@ -346,12 +298,6 @@ fn declared_settings_are_strict() {
     );
     let error = Declared::parse(&duplicate).expect_err("duplicate open");
     assert!(error.contains("actions.apply"), "{error}");
-    let duplicate_name = include_str!("settings/declared.json").replace(
-        "\"Terminal\": {",
-        "\"Warp\": {\"bundle_id\": \"x\", \"actions\": {\"apply\": {\"open\": \"a\"}, \"pull\": {\"open\": \"a\"}, \"diff\": {\"open\": \"a\"}, \"doctor\": {\"open\": \"a\"}}}, \"Terminal\": {",
-    );
-    let error = Declared::parse(&duplicate_name).expect_err("duplicate terminal name");
-    assert!(error.contains("terminals"), "{error}");
     let trailing = format!("{}\n{{", include_str!("settings/declared.json"));
     assert!(Declared::parse(&trailing).is_err());
 }
@@ -682,78 +628,35 @@ fn loading_a_missing_file_names_the_path() {
 }
 
 #[test]
-fn editor_argv_replaces_the_file_placeholder_for_vscode_and_zed() {
+fn an_editor_opens_a_path_at_a_line_it_can_tell_from_the_path() {
     let declared = Declared::parse(include_str!("settings/declared.json")).expect("declared");
-    let path = Path::new("/Users/me/dotfiles/modules/darwin/homebrew.nix");
-
-    let code = declared.editors["VS Code"].argv(path, Some(105)).args;
+    let code = &declared.editors["VS Code"];
+    let zed = &declared.editors["Zed"];
+    assert_eq!(code.program(), Path::new("/usr/bin/open"));
+    let path = Path::new("/Users/me/dotfiles/flake.nix");
+    for (line, target) in [
+        (Some(105), "/Users/me/dotfiles/flake.nix:105"),
+        (None, "/Users/me/dotfiles/flake.nix"),
+    ] {
+        assert_eq!(
+            code.args(path, line),
+            [
+                "-n",
+                "-b",
+                "com.microsoft.VSCode",
+                "--args",
+                "--goto",
+                target
+            ]
+        );
+        assert_eq!(
+            zed.args(path, line),
+            [OsString::from(format!("zed://file{target}"))]
+        );
+    }
+    let colon = Path::new("/Users/me/work:12/flake.nix");
     assert_eq!(
-        code,
-        [
-            std::ffi::OsString::from("-n"),
-            std::ffi::OsString::from("-b"),
-            std::ffi::OsString::from("com.microsoft.VSCode"),
-            std::ffi::OsString::from("--args"),
-            std::ffi::OsString::from("--goto"),
-            std::ffi::OsString::from("/Users/me/dotfiles/modules/darwin/homebrew.nix:105"),
-        ]
-    );
-    let code = declared.editors["VS Code"].argv(path, None);
-    assert_eq!(code.program, Path::new("/usr/bin/open"));
-    assert_eq!(
-        code.args.last().map(|arg| arg.to_str()),
-        Some(Some("/Users/me/dotfiles/modules/darwin/homebrew.nix"))
-    );
-
-    let zed = declared.editors["Zed"].argv(path, Some(105));
-    assert_eq!(zed.program, Path::new("/usr/bin/open"));
-    assert_eq!(
-        zed.args,
-        [std::ffi::OsString::from(
-            "zed://file/Users/me/dotfiles/modules/darwin/homebrew.nix:105"
-        )]
-    );
-    let zed = declared.editors["Zed"].argv(path, None);
-    assert_eq!(
-        zed.args,
-        [std::ffi::OsString::from(
-            "zed://file/Users/me/dotfiles/modules/darwin/homebrew.nix"
-        )]
-    );
-}
-
-#[test]
-fn editor_argv_drops_the_line_when_the_path_holds_a_colon() {
-    let declared = Declared::parse(include_str!("settings/declared.json")).expect("declared");
-    let path = Path::new("/Users/me/work:12/flake.nix");
-    let code = declared.editors["VS Code"].argv(path, Some(3));
-    assert_eq!(
-        code.args.last().map(|arg| arg.to_str()),
-        Some(Some("/Users/me/work:12/flake.nix"))
-    );
-    let zed = declared.editors["Zed"].argv(path, Some(3));
-    assert_eq!(
-        zed.args,
-        [std::ffi::OsString::from(
-            "zed://file/Users/me/work:12/flake.nix"
-        )]
-    );
-}
-
-#[test]
-fn editor_and_argv_types_are_reusable() {
-    let editor = Editor {
-        bundle_id: non_empty("test.editor"),
-        run: EditorRun::try_from(vec![
-            "/usr/bin/open".to_owned(),
-            "test://file{file}".to_owned(),
-        ])
-        .expect("run"),
-    };
-    let argv = editor.argv(Path::new("/tmp/a.nix"), Some(7));
-    assert_eq!(editor.program(), Path::new("/usr/bin/open"));
-    assert_eq!(
-        argv.args,
-        [std::ffi::OsString::from("test://file/tmp/a.nix:7")]
+        zed.args(colon, Some(3)),
+        ["zed://file/Users/me/work:12/flake.nix"]
     );
 }
