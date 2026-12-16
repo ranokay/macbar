@@ -5,7 +5,7 @@ description: Verify macbar, the menu bar item and Map window for one Mac's nix-d
 
 # verify-macbar
 
-macbar has a status item in the macOS menu bar whose native menu macOS draws, and Rune windows: the Map, Settings and About. The windows are proven headless (see Map and Windows below). Rune does not draw the menu, so its contents are proven two ways: `cargo test` builds the menu model from `tests/fixtures/`, and this skill opens the real menu and captures it. Everything goes through `mise run verify:macbar -- <command>`, which prints one JSON object on stdout.
+macbar has a status item in the macOS menu bar whose native menu macOS draws, and Rune windows: the Map, Settings and About. The windows are proven headless (see Map and Settings below). Rune does not draw the menu, so its contents are proven two ways: `cargo test` builds the menu model from `tests/fixtures/`, and this skill opens the real menu and captures it. Everything goes through `mise run verify:macbar -- <command>`, which prints one JSON object on stdout.
 
 The menu bar is on the user's real desktop. Drive only the macbar this skill started: its state lives in `~/Library/Caches/macbar-verify/` (override with `MACBAR_VERIFY_STATE`), and it finds its own item by the position macbar logs (`macbar: menu bar item at X,Y size WxH`, physical pixels from the top left, the space of cua-driver's full-size desktop capture).
 
@@ -49,18 +49,18 @@ mise run verify:macbar -- map --out DIR --scene settings --theme dark
 
 Renders the Map window headless from `tests/fixtures/map/` through `examples/map.rs` and Rune's `--snap`, one PNG per scene and theme (`map-<scene>-<theme>.png`). Nothing opens on the desktop, so a render never shows the user's windows. The scenes and what each proves are in [references/features/map.md](references/features/map.md).
 
-## Windows
+## Settings
 
 ```sh
-mise run verify:macbar -- windows --out DIR
-mise run verify:macbar -- windows --out DIR --scene settings-problem --theme dark
+mise run verify:macbar -- settings --out DIR
+mise run verify:macbar -- settings --out DIR --scene problem --theme dark
 ```
 
-Draws the native Settings window (`settings-general`, `settings-notifications`, and General with a file it cannot read, `settings-problem`, or a save that failed, `settings-error`) and the About panel (`about`) through `examples/windows.rs`, one PNG per scene and theme (`windows-<scene>-<theme>.png`), each at the window's own size. AppKit draws them in a process that may not come to the front, so nothing appears on the desktop. The scenes are in [references/features/windows.md](references/features/windows.md).
+Renders the Settings window headless from `tests/settings/` through `examples/settings.rs`, one PNG per scene and theme (`settings-<scene>-<theme>.png`), each as tall as its content: `general`, `notifications`, `notifications-off` (macOS hides macbar's notifications), `problem` (a file macbar cannot read) and `error` (a refused save). About is the system's panel, which only a running macbar opens. Both are in [references/features/windows.md](references/features/windows.md).
 
 ## Evidence
 
-The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark; a Settings or About change is the `windows` renders, light and dark. For a coloured icon, set `icon` to `"colour"` in the launched macbar's preferences file. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu or the menu bar only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
+The proof of a menu change is the screenshot of the real menu in the scenario that shows it, plus `doctor`'s JSON and the log at `~/Library/Caches/macbar-verify/log`. The proof of a Map change is the `map` renders of the scenes it changes, light and dark; a Settings change is the `settings` renders, light and dark, and an About change a capture of the panel that the launched bundle opens. For a coloured icon, set `icon` to `"colour"` in the launched macbar's preferences file. Save screenshots under the evidence directory (`evidence path`), never in the repository. Open each one before attaching it: it must show the menu or the menu bar only, and no window content of the user's. A notification proof is the log's `notified:` line; see [references/features/notification.md](references/features/notification.md).
 
 ## Cleanup
 

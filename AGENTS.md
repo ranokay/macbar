@@ -12,9 +12,9 @@ Profiles: universal, swift, apple
 - `mise run build`: builds the release binary in `target/release/macbar`
 - `mise run bundle`: builds `target/bundle/Macbar.app`, signed ad hoc; notifications work only from the bundle
 - `mise run release -- vX.Y.Z`: builds `Macbar.app.zip` the way a release publishes it; it refuses a tag other than `v` and `Cargo.toml`'s version
-- `mise run verify:macbar -- <command>`: opens and captures the real menu, or renders the Map (`map --out DIR`) and the Settings and About windows (`windows --out DIR`) without showing them; see `.agents/skills/verify-macbar/SKILL.md`
+- `mise run verify:macbar -- <command>`: opens and captures the real menu, or renders the Map (`map --out DIR`) and the Settings window (`settings --out DIR`) headless; see `.agents/skills/verify-macbar/SKILL.md`
 - `cargo run --example map -- --snap OUT.png --scene apps --theme dark --size 1100x700 --settle`: one headless render of the Map window over `tests/fixtures/map/`
-- `cargo run --example windows -- --snap OUT.png --scene settings-general --theme dark --settle`: one drawing of a native window (`swift/`) over `tests/settings/`
+- `cargo run --example settings -- --snap OUT.png --scene general --theme dark --settle`: one headless render of the Settings window over `tests/settings/`
 - `scripts/bump-rune [rev]`: moves the Rune pin to `dev`'s head (or `rev`), rebuilds the patch list from Rune's, follows Rune's Rust release and runs `cargo update`; needs `rustup`
 - `scripts/refresh-schemas [ref]`: downloads the `mac --json` schemas from `ranokay/dotfiles` at `ref` (default `main`) into `tests/schemas/` and records the commit in `tests/schemas/SOURCE`
 

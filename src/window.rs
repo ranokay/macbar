@@ -1,5 +1,5 @@
-//! The Rune window: the Map with its sidebar, grouped list and detail pane.
-//! The Settings and About windows are native (`settings_window`, `about_panel`).
+//! The main Rune window: the Map with its sidebar, grouped list and detail
+//! pane. Settings is a window of its own (`settings_window`).
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -10,22 +10,20 @@ use rune_kit::shell::{self, PaneState};
 
 use crate::dock::Dock;
 use crate::inventory::Inventory;
-use crate::launch::Failed;
+use crate::launch::{Failed, OpenFile};
 use crate::mac::Reading;
 use crate::map::{Item, Section};
 use crate::menu::{Action, OnAction};
 use crate::native;
 use crate::place;
 use crate::report::{DoctorRow, Status};
-use crate::settings::Editor;
 use crate::store::SettingsStore;
 
 mod detail;
 mod map;
 
-/// [`crate::launch::open_in_editor`], or a stand-in for it in tests and renders.
-pub type OpenFile = fn(&str, &Editor, &[OsString], Failed) -> Result<(), String>;
-
+/// The fonts every window uses: the system's own.
+pub const FONTS: (&str, &str) = ("system-ui", "ui-monospace");
 pub const SIZE: (f32, f32) = (1100.0, 700.0);
 pub const MIN_SIZE: (f32, f32) = (760.0, 460.0);
 

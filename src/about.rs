@@ -1,19 +1,33 @@
-//! What About says about this build and the running generation, kept apart
-//! from the panel so it can be tested without it.
+//! The About panel, macOS's own, and what it says about this build and the
+//! running generation.
 
 use std::path::Path;
 
+use rune::AboutPanel;
+
 use crate::mac::Reading;
+use crate::native;
 use crate::report::Status;
 
-pub const ADR_URL: &str = "https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md";
 pub const RUNE_REV: &str = env!("RUNE_REV");
 
-pub fn release_url() -> String {
-    format!(
-        "https://github.com/ranokay/macbar/releases/tag/v{}",
-        env!("CARGO_PKG_VERSION")
-    )
+/// Opens the panel, or brings it to the front, from any thread. `generation`
+/// is [`generation_text`].
+pub fn show(generation: &str) {
+    // The centred lines under the version; the panel's credits are not.
+    let lines = format!("Generation {generation}\nBuilt with Rune {}", rune_rev());
+    native::on_main(move || {
+        let panel = AboutPanel::new()
+            .name("Macbar")
+            .version(env!("CARGO_PKG_VERSION"))
+            // The bundle's build number repeats the version.
+            .build("")
+            .copyright(lines);
+        native::activate();
+        if let Err(err) = panel.show() {
+            eprintln!("macbar: the About panel did not open: {err}");
+        }
+    });
 }
 
 pub fn rune_rev() -> &'static str {

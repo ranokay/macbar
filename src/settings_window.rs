@@ -1,135 +1,241 @@
-//! The Settings window. SwiftUI draws it (`swift/`), because a settings form
-//! made of the system's own controls is what Rune cannot give (WA-009); this
-//! module is the only Rust that knows about it.
-//!
-//! The window owns no state. It shows the [`Content`] it was last given and
-//! reports each edit as the preferences it showed and what they should become;
-//! whoever handles the edit answers with [`update`], which either carries the
-//! accepted value or puts the old one back with the reason.
+//! The Settings window, a Rune window of its own beside the Map. It shows what
+//! the store holds and saves each change at once; an edit the store refuses
+//! puts the old value back and says why.
 
-use std::ffi::{CStr, c_char};
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
 
+use rune::{App, AppHandle, AppSpec, Chrome, Image, ImageCache, Tx, Waker, WindowOptions};
+use rune_kit::{TimeFieldState, TimeValue};
 use rune_notify::Permission;
-use serde::Serialize;
 
+use crate::about;
+use crate::dock::Dock;
+use crate::launch::{self, Failed, OpenFile};
 use crate::native;
-use crate::settings::Preferences;
+use crate::settings::{NonEmpty, Preferences, QuietHours, TimeOfDay};
+use crate::store::SettingsStore;
+use crate::window;
 
-/// Everything the window shows.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Content {
-    pub preferences: Preferences,
-    pub terminals: Vec<App>,
-    pub editors: Vec<App>,
+mod view;
+
+pub use view::view;
+
+/// The width every pane has; the height follows the pane.
+pub const WIDTH: f32 = 480.0;
+const ICON: f32 = 16.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pane {
+    #[default]
+    General,
+    Notifications,
+}
+
+impl Pane {
+    pub const ALL: [Pane; 2] = [Pane::General, Pane::Notifications];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Pane::General => "General",
+            Pane::Notifications => "Notifications",
+        }
+    }
+}
+
+pub struct SettingsWindow {
+    store: SettingsStore,
+    open_file: OpenFile,
+    /// The running app, to report an editor failure that happens after start.
+    pub app: Option<AppHandle<SettingsWindow>>,
+    /// The Dock icon owner, told when the window closes.
+    pub dock: Option<Dock>,
+    /// Runs after an edit, saved or refused.
+    pub changed: Option<Box<dyn Fn()>>,
+    pub pane: Pane,
+    /// macOS shows none of macbar's notifications.
+    pub notifications_off: bool,
+    /// What the controls show, and what an edit starts from.
+    preferences: Preferences,
+    /// Why the file cannot be used. The controls are disabled while it is set,
+    /// so an edit never replaces a file macbar could not read.
+    problem: Option<String>,
+    /// Why the last edit was not saved, or the file did not open.
+    error: Option<String>,
+    quiet_from: TimeFieldState,
+    quiet_to: TimeFieldState,
+    icons: Option<Icons>,
+}
+
+/// The icons of the declared terminals and editors, by bundle ID.
+struct Icons {
+    images: BTreeMap<String, Image>,
+    _cache: ImageCache,
+}
+
+impl SettingsWindow {
+    pub fn new(store: SettingsStore, open_file: OpenFile) -> SettingsWindow {
+        let mut window = SettingsWindow {
+            store,
+            open_file,
+            app: None,
+            dock: None,
+            changed: None,
+            pane: Pane::default(),
+            notifications_off: false,
+            preferences: Preferences::default(),
+            problem: None,
+            error: None,
+            quiet_from: TimeFieldState::default(),
+            quiet_to: TimeFieldState::default(),
+            icons: None,
+        };
+        window.read();
+        window
+    }
+
+    /// Takes what the store holds now.
+    fn read(&mut self) {
+        let (settings, problem) = self.store.state();
+        self.preferences = settings.preferences().clone();
+        self.problem = problem;
+        let QuietHours { from, to, .. } = self.preferences.notify.quiet_hours;
+        set_time(&mut self.quiet_from, from);
+        set_time(&mut self.quiet_to, to);
+    }
+
+    /// Shows what the store holds now, without an error about what it held.
+    pub fn refresh(&mut self) {
+        self.read();
+        self.error = None;
+    }
+
+    /// Saves one change and shows what the store then holds.
+    pub fn edit(&mut self, change: impl FnOnce(&mut Preferences)) {
+        let mut edited = self.preferences.clone();
+        change(&mut edited);
+        self.error = self.store.apply(&self.preferences, edited).err();
+        self.read();
+        if let Some(changed) = &self.changed {
+            changed();
+        }
+    }
+
+    fn edit_time(&mut self, time: Option<TimeValue>, set: fn(&mut QuietHours, TimeOfDay)) {
+        if let Some(time) = time.and_then(|time| TimeOfDay::new(time.hour(), time.minute())) {
+            self.edit(|preferences| set(&mut preferences.notify.quiet_hours, time));
+        }
+    }
+
+    pub fn show_pane(&mut self, pane: Pane, tx: &mut Tx) {
+        self.pane = pane;
+        tx.set_title(pane.title());
+    }
+
+    /// Opens the preferences file in the chosen editor.
+    fn open_preferences(&mut self) {
+        let settings = self.store.current();
+        let app = self.app.clone();
+        let failed: Failed = Box::new(move |error| {
+            if let Some(app) = app {
+                app.update(move |window, _| window.error = Some(error));
+            }
+        });
+        let args = settings.editor().args(self.store.path(), None);
+        let started = (self.open_file)(settings.editor_name(), settings.editor(), &args, failed);
+        self.error = started.err();
+    }
+
     /// The preferences file, with the home directory as `~`.
-    pub file: String,
-    /// Why the file cannot be used. The form is disabled while it is set, so
-    /// an edit never replaces a file macbar could not read.
-    pub problem: Option<String>,
-    /// Why the last edit was refused or not saved.
-    pub error: Option<String>,
-}
+    fn file(&self) -> String {
+        about::abbreviate_home(self.store.path(), std::env::home_dir().as_deref())
+    }
 
-/// An app one of the pickers offers; its icon comes from the bundle.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct App {
-    pub name: String,
-    pub bundle_id: String,
-}
-
-impl App {
-    pub fn new(name: impl Into<String>, bundle_id: impl Into<String>) -> App {
-        App {
-            name: name.into(),
-            bundle_id: bundle_id.into(),
+    /// Reads the icons of the declared apps; `wait` for them in a render.
+    pub fn load_icons(&mut self, waker: Waker, wait: bool) {
+        let cache = ImageCache::new(waker);
+        let settings = self.store.current();
+        let declared = settings.declared();
+        let terminals = declared
+            .terminals
+            .values()
+            .map(|terminal| &terminal.bundle_id);
+        let editors = declared.editors.values().map(|editor| &editor.bundle_id);
+        let images: BTreeMap<String, Image> = terminals
+            .chain(editors)
+            .filter_map(|id| {
+                let path = native::app_path(id.as_str())?;
+                Some((id.to_string(), cache.app_icon(path, ICON)))
+            })
+            .collect();
+        if wait {
+            for image in images.values() {
+                image.wait().ok();
+            }
         }
+        self.icons = Some(Icons {
+            images,
+            _cache: cache,
+        });
+    }
+
+    fn icon(&self, bundle_id: &NonEmpty) -> Option<&Image> {
+        self.icons.as_ref()?.images.get(bundle_id.as_str())
     }
 }
 
-/// What the window reports, always on the main thread.
-pub struct Handlers {
-    /// An edit, as the JSON of [`crate::settings::Edit`].
-    pub change: Box<dyn Fn(&str) + Send + Sync>,
-    /// Open the preferences file in the chosen editor.
-    pub open_file: Box<dyn Fn() + Send + Sync>,
-    /// The window closed.
-    pub closed: Box<dyn Fn() + Send + Sync>,
-}
-
-static HANDLERS: OnceLock<Handlers> = OnceLock::new();
-
-/// Sets who hears from the window. Call once, before [`show`].
-pub fn install(handlers: Handlers) {
-    if HANDLERS.set(handlers).is_err() {
-        eprintln!("macbar: the Settings window's handlers were already installed");
-        return;
+/// Leaves a time that is already shown alone, so typing is not interrupted.
+fn set_time(field: &mut TimeFieldState, time: TimeOfDay) {
+    let value = TimeValue::hm(time.hour(), time.minute());
+    if field.value() != value {
+        field.set_value(value);
     }
-    native::on_main(|| {
-        // SAFETY: on the main thread, with functions that live as long as the
-        // program.
-        unsafe {
-            macbar_settings_install(change, open_file, open_notification_settings, closed);
+}
+
+/// The window as Rune runs it, without the state: `App::init` gives it one.
+pub fn app(scenes: Scenes) -> App<SettingsWindow> {
+    App::new(AppSpec {
+        scenes,
+        families: window::FONTS,
+        setup: Some(|window, waker| window.load_icons(waker, false)),
+        ..AppSpec::new(Pane::default().title(), (WIDTH, 400.0), blank, view)
+    })
+    .fit_content_height()
+    .window_options(WindowOptions::default().resizable(false))
+    .chrome(Chrome {
+        full_size_content: true,
+        traffic_lights: None,
+        drag_regions: true,
+    })
+    .on_close(|window, _| {
+        if let Some(dock) = &window.dock {
+            dock.settings_closed();
         }
-    });
-    rune_notify::on_permission_change(show_permission);
+    })
 }
 
-/// Opens the window, or brings it to the front, showing `content`. From any
-/// thread, like the functions below.
-pub fn show(content: Content) {
-    native::send(&content, macbar_settings_show);
-    rune_notify::permission(show_permission);
+/// Named states for renders, as [`AppSpec`] takes them.
+pub type Scenes = &'static [(&'static str, fn(&mut SettingsWindow))];
+
+/// `AppSpec` needs a plain `init`; `App::init` replaces it with the real one.
+fn blank() -> SettingsWindow {
+    SettingsWindow::new(SettingsStore::defaults(), launch::open_in_editor)
 }
 
-/// Shows `content` in the window if it is open.
-pub fn update(content: Content) {
-    native::send(&content, macbar_settings_update);
+/// Opens the window, or brings it to the front, with macOS's current answer
+/// about notifications.
+pub fn show(app: &AppHandle<SettingsWindow>) {
+    app.update(|window, _| window.refresh());
+    app.open();
+    let app = app.clone();
+    rune_notify::permission(move |permission| show_permission(&app, permission));
 }
 
-fn show_permission(permission: Permission) {
+/// Keeps the notice about notifications that macOS does not show up to date.
+pub fn watch_permission(app: AppHandle<SettingsWindow>) {
+    rune_notify::on_permission_change(move |permission| show_permission(&app, permission));
+}
+
+fn show_permission(app: &AppHandle<SettingsWindow>, permission: Permission) {
     let off = permission == Permission::Denied;
-    native::on_main(move || {
-        // SAFETY: on the main thread.
-        unsafe { macbar_settings_notifications(off) }
-    });
-}
-
-extern "C" fn change(json: *const c_char) {
-    // SAFETY: Swift passes a string that stays valid for this call.
-    let json = unsafe { CStr::from_ptr(json) };
-    if let (Some(handlers), Ok(json)) = (HANDLERS.get(), json.to_str()) {
-        (handlers.change)(json);
-    }
-}
-
-extern "C" fn open_file() {
-    if let Some(handlers) = HANDLERS.get() {
-        (handlers.open_file)();
-    }
-}
-
-extern "C" fn open_notification_settings() {
-    if let Err(err) = rune_notify::open_settings() {
-        eprintln!("macbar: the notification settings did not open: {err}");
-    }
-}
-
-extern "C" fn closed() {
-    if let Some(handlers) = HANDLERS.get() {
-        (handlers.closed)();
-    }
-}
-
-// swift/Bridge.swift
-unsafe extern "C" {
-    fn macbar_settings_install(
-        change: extern "C" fn(*const c_char),
-        open_file: extern "C" fn(),
-        open_notification_settings: extern "C" fn(),
-        closed: extern "C" fn(),
-    );
-    fn macbar_settings_show(json: *const c_char);
-    fn macbar_settings_update(json: *const c_char);
-    fn macbar_settings_notifications(off: bool);
+    app.update_if(move |window, _| std::mem::replace(&mut window.notifications_off, off) != off);
 }

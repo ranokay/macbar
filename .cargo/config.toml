@@ -1,4 +1,0 @@
-# The oldest macOS macbar runs on. rustc, build.rs's Swift and the linker read
-# it here, and bundle/Info.plist's LSMinimumSystemVersion says the same.
-[env]
-MACOSX_DEPLOYMENT_TARGET = "15.0"

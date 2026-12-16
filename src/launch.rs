@@ -15,6 +15,9 @@ use crate::settings::{Editor, Launch};
 /// Hears why an editor failed after it started, on another thread.
 pub type Failed = Box<dyn FnOnce(String) + Send>;
 
+/// [`open_in_editor`], or a stand-in for it in tests and renders.
+pub type OpenFile = fn(&str, &Editor, &[OsString], Failed) -> Result<(), String>;
+
 /// Runs the chosen editor with these arguments, without waiting for it. `name`
 /// is what the settings call it, for the two errors: one that keeps it from
 /// starting is returned, and one that ends it later goes to `failed`.

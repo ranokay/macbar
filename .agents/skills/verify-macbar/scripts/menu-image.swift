@@ -62,7 +62,7 @@ func trim(_ path: String, _ out: String) -> Never {
         let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8,
             bytesPerRow: width * 4, space: space,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ),
         let data = context.data
     else { fail("cannot read the pixels of \(path)") }
@@ -83,12 +83,12 @@ func trim(_ path: String, _ out: String) -> Never {
     let box = CGRect(
         x: max(left - margin, 0), y: max(top - margin, 0),
         width: min(right + margin, width - 1) - max(left - margin, 0) + 1,
-        height: min(bottom + margin, height - 1) - max(top - margin, 0) + 1,
+        height: min(bottom + margin, height - 1) - max(top - margin, 0) + 1
     )
     guard
         let cut = image.cropping(to: box),
         let destination = CGImageDestinationCreateWithURL(
-            URL(fileURLWithPath: out) as CFURL, UTType.png.identifier as CFString, 1, nil,
+            URL(fileURLWithPath: out) as CFURL, UTType.png.identifier as CFString, 1, nil
         )
     else { fail("cannot write \(out)") }
     CGImageDestinationAddImage(destination, cut, nil)

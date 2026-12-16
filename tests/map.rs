@@ -6,7 +6,7 @@ use macbar::inventory::{Inventory, Origin};
 use macbar::map::{self, Item, Section};
 use macbar::place;
 use macbar::report::{DoctorRow, Status, Verdict};
-use macbar::settings::Declared;
+use macbar::settings::{Declared, Preferences};
 use macbar::store::SettingsStore;
 use macbar::window::{self, Window};
 use rune::{Env, Runtime};
@@ -588,7 +588,10 @@ fn the_map_button_and_open_follow_the_current_store_editor() {
     let from = include_str!("settings/preferences.json");
     let to = from.replace("\"editor\": \"VS Code\"", "\"editor\": \"Zed\"");
     store
-        .apply(&format!("{{\"from\": {from}, \"to\": {to}}}"))
+        .apply(
+            &Preferences::parse(from).expect("what it holds"),
+            Preferences::parse(&to).expect("an edit of it"),
+        )
         .expect("the edit is saved");
     assert!(rt.update_if(|window, _| window.has_shown()));
     rt.frame(0.1);

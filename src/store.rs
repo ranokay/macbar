@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use tempfile::NamedTempFile;
 
-use crate::settings::{Declared, Edit, Preferences, Settings};
+use crate::settings::{Declared, Preferences, Settings};
 
 const CHANGED: &str = "Not saved: the file had changed. Try again.";
 
@@ -87,19 +87,18 @@ impl SettingsStore {
         true
     }
 
-    /// Checks an [`Edit`] and saves it. One that changes nothing writes
-    /// nothing, and one made before the file changed is refused, so neither
-    /// the window nor an editor undoes what the other saved.
-    pub fn apply(&self, edit: &str) -> Result<(), String> {
+    /// Checks an edit of the preferences `from` into `to` and saves it. One
+    /// that changes nothing writes nothing, and one made before the file
+    /// changed is refused, so neither the window nor an editor undoes what the
+    /// other saved.
+    pub fn apply(&self, from: &Preferences, to: Preferences) -> Result<(), String> {
         let mut live = self.live();
         if let Some(problem) = &live.problem {
             return Err(format!("Not saved: {problem}."));
         }
         let not_saved = |err| format!("Not saved: {err}.");
-        let edit = Edit::parse(edit).map_err(not_saved)?;
-        let settings =
-            Settings::new(live.settings.declared().clone(), edit.to).map_err(not_saved)?;
-        if edit.from != *live.settings.preferences() {
+        let settings = Settings::new(live.settings.declared().clone(), to).map_err(not_saved)?;
+        if from != live.settings.preferences() {
             return Err(CHANGED.to_owned());
         }
         if settings == *live.settings {

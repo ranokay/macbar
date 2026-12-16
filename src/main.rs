@@ -7,18 +7,17 @@ use std::thread;
 use std::time::Duration;
 
 use macbar::about;
-use macbar::about_panel::{self, About};
 use macbar::dock::Dock;
 use macbar::launch;
 use macbar::mac::Mac;
 use macbar::menu::{Action, OnAction};
-use macbar::refresh::{self, Message, SharedSignals};
+use macbar::refresh::{self, Message, SharedSignals, Windows};
 use macbar::settings::{ClickOpens, Declared, Settings};
-use macbar::settings_control;
+use macbar::settings_window::{self, SettingsWindow};
 use macbar::status_item::StatusItem;
 use macbar::store::SettingsStore;
 use macbar::window::{self, Window};
-use rune::{App, AppSpec, Chrome, MenuItem};
+use rune::{App, AppSpec, Chrome, MenuItem, WindowSpec};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(300);
 const USAGE: &str = "usage: macbar --mac <path to mac> --checkout <dotfiles checkout> [--settings <declared settings.json>] [--log <stderr log>]
@@ -76,11 +75,14 @@ fn main() -> ExitCode {
         }
     };
     let app = App::new(AppSpec {
+        families: window::FONTS,
         min_size: Some(window::MIN_SIZE),
         on_key: Some(window::on_key),
         ..AppSpec::new("Macbar", window::SIZE, blank, window::view)
     });
     let handle = app.handle();
+    let settings = settings_window::app(&[]);
+    let settings_handle = settings.handle();
     let dock = Dock::new(handle.clone());
     let signals: SharedSignals = Arc::default();
     let (sender, receiver) = mpsc::channel();
@@ -89,9 +91,8 @@ fn main() -> ExitCode {
         let app = handle.clone();
         let sender = sender.clone();
         let mac = mac.clone();
-        let store = store.clone();
+        let settings = settings_handle.clone();
         let dock = dock.clone();
-        let log = log.clone();
         Arc::new(move |action: Action| match action {
             Action::Open(url) => launch::open_background(url),
             Action::Terminal {
@@ -102,17 +103,17 @@ fn main() -> ExitCode {
             Action::OpenMap => refresh::open_map(&app, &mac, &signals, &dock),
             Action::OpenSettings => {
                 dock.settings_opened();
-                settings_control::show(&store);
+                settings_window::show(&settings);
             }
             Action::OpenAbout => {
                 let generation =
                     about::generation_text(refresh::signals_of(&signals).status.as_ref());
-                about_panel::show(&About::new(&generation, log.as_deref()));
+                about::show(&generation);
             }
             Action::Quit => app.quit(),
         })
     };
-    let app = app
+    let mut app = app
         .init({
             let checkout = mac.checkout.clone();
             let store = store.clone();
@@ -149,6 +150,24 @@ fn main() -> ExitCode {
         })
         .on_close(window::closed)
         .on_quit_request_with_reason(window::quit_request);
+    let settings = settings
+        .init({
+            let store = store.clone();
+            let app = settings_handle.clone();
+            let dock = dock.clone();
+            let sender = sender.clone();
+            move || {
+                let mut window = SettingsWindow::new(store, launch::open_in_editor);
+                window.app = Some(app);
+                window.dock = Some(dock);
+                window.changed = Some(Box::new(move || {
+                    refresh::send(&sender, Message::SettingsChanged);
+                }));
+                window
+            }
+        })
+        .windowless();
+    app.window(WindowSpec::from_app("settings", settings));
     let status = match StatusItem::new(Arc::clone(&signals), store.clone(), on_action) {
         Ok(item) => item,
         Err(err) => {
@@ -156,10 +175,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    settings_control::install(&store, &dock, {
-        let sender = sender.clone();
-        move || refresh::send(&sender, Message::SettingsChanged)
-    });
     if rune_notify::available() {
         // A click opens the Map or pops the menu open, as the preferences say.
         let app = handle.clone();
@@ -175,6 +190,7 @@ fn main() -> ExitCode {
                 ClickOpens::Menu => click_status.open_menu(),
             }
         });
+        settings_window::watch_permission(settings_handle.clone());
         rune_notify::request_permission(|permission| {
             eprintln!("macbar: notification permission {permission:?}");
         });
@@ -183,10 +199,12 @@ fn main() -> ExitCode {
     }
     {
         let signals = Arc::clone(&signals);
-        let app = handle.clone();
-        let refresh_store = store.clone();
+        let windows = Windows {
+            map: handle,
+            settings: settings_handle,
+        };
         thread::spawn(move || {
-            refresh::run(mac, refresh_store, signals, status, app, sender, receiver)
+            refresh::run(mac, store, signals, status, windows, sender, receiver);
         });
     }
     app.run();

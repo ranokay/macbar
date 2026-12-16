@@ -60,11 +60,7 @@ fn changed_preferences() -> String {
 
 /// Edits what the store holds now, as a window that is up to date does.
 fn apply(store: &SettingsStore, to: &str) -> Result<(), String> {
-    apply_from(store, &store.current().preferences().to_json()?, to)
-}
-
-fn apply_from(store: &SettingsStore, from: &str, to: &str) -> Result<(), String> {
-    store.apply(&format!("{{\"from\": {from}, \"to\": {to}}}"))
+    store.apply(store.current().preferences(), Preferences::parse(to)?)
 }
 
 fn checkout_with_preferences(name: &str, preferences: &str) -> (PathBuf, PathBuf, SettingsStore) {
@@ -286,7 +282,6 @@ fn apply_refuses_invalid_documents_and_unknown_names_without_writing() {
     .expect_err("unknown terminal");
     assert!(error.contains("terminal"), "{error}");
     assert!(error.contains("iTerm"), "{error}");
-    assert!(apply(&store, "not json").is_err());
     assert_eq!(fs::read_to_string(&path).expect("read"), before);
     assert_eq!(
         store.current().preferences().to_json().as_deref(),
@@ -346,7 +341,9 @@ fn an_edit_of_settings_shown_before_they_changed_is_refused() {
 
     // The window has not been brought up to date yet.
     let icon = fixture().replace("\"icon\": \"template\"", "\"icon\": \"colour\"");
-    let error = apply_from(&store, fixture(), &icon).expect_err("a stale edit");
+    let shown = Preferences::parse(fixture()).expect("what the window shows");
+    let icon = Preferences::parse(&icon).expect("an edit of it");
+    let error = store.apply(&shown, icon).expect_err("a stale edit");
     assert!(error.contains("Try again"), "{error}");
     assert_eq!(fs::read_to_string(&path).expect("read"), external);
     assert_eq!(store.current().terminal_name(), "Terminal");

@@ -1,11 +1,11 @@
-//! Calls into the native windows (`swift/Bridge.swift`): on the main thread,
-//! with structured values as JSON.
+//! What macbar asks AppKit itself, beside the menu bar item.
 
-use std::ffi::{CString, c_char};
+use std::path::PathBuf;
 
 use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
-use serde::Serialize;
+use objc2_app_kit::{NSApplication, NSWindowStyleMask, NSWorkspace};
+use objc2_foundation::NSString;
 
 /// Runs `work` on the main thread: now when already there, else queued.
 pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
@@ -16,31 +16,32 @@ pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Sends `value` to a Swift function that takes one JSON string. The string is
-/// freed when `receive` returns, so it has to copy what it keeps.
-pub(crate) fn send(value: &impl Serialize, receive: unsafe extern "C" fn(*const c_char)) {
-    let json = serde_json::to_string(value)
-        .map_err(|err| err.to_string())
-        .and_then(|json| CString::new(json).map_err(|err| err.to_string()));
-    match json {
-        Ok(json) => on_main(move || {
-            // SAFETY: on the main thread; every caller passes a function of
-            // swift/Bridge.swift, which all decode the string before returning.
-            unsafe { receive(json.as_ptr()) }
-        }),
-        Err(err) => eprintln!("macbar: a native window could not be updated: {err}"),
-    }
-}
-
-/// Closes every window, the Map and About included, as its close button would.
-pub fn close_windows() {
+/// Brings macbar to the front, which showing a panel alone does not do.
+pub(crate) fn activate() {
     on_main(|| {
-        // SAFETY: on the main thread.
-        unsafe { macbar_windows_close() }
+        if let Some(mtm) = MainThreadMarker::new() {
+            NSApplication::sharedApplication(mtm).activate();
+        }
     });
 }
 
-// swift/Bridge.swift
-unsafe extern "C" {
-    fn macbar_windows_close();
+/// Closes every window, the About panel included, as its close button would.
+pub(crate) fn close_windows() {
+    on_main(|| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        for window in NSApplication::sharedApplication(mtm).windows() {
+            if window.isVisible() && window.styleMask().contains(NSWindowStyleMask::Closable) {
+                window.performClose(None);
+            }
+        }
+    });
+}
+
+/// Where the app with this bundle ID is installed.
+pub(crate) fn app_path(bundle_id: &str) -> Option<PathBuf> {
+    let app = NSWorkspace::sharedWorkspace()
+        .URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
+    Some(PathBuf::from(app.path()?.to_string()))
 }

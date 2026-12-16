@@ -19,7 +19,7 @@ use crate::place;
 use crate::report::{DoctorRow, Status, Updates};
 use crate::schedule::{Due, Observation, Schedule};
 use crate::settings::IconStyle;
-use crate::settings_control;
+use crate::settings_window::SettingsWindow;
 use crate::signals::{Light, Signals};
 use crate::status_item::StatusItem;
 use crate::store::SettingsStore;
@@ -51,12 +51,18 @@ pub fn open_map(app: &AppHandle<Window>, mac: &Mac, signals: &SharedSignals, doc
     });
 }
 
+/// The running windows, which the refresh thread keeps up to date.
+pub struct Windows {
+    pub map: AppHandle<Window>,
+    pub settings: AppHandle<SettingsWindow>,
+}
+
 pub fn run(
     mac: Mac,
     store: SettingsStore,
     signals: SharedSignals,
     status: StatusItem,
-    app: AppHandle<Window>,
+    windows: Windows,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
 ) {
@@ -84,7 +90,7 @@ pub fn run(
                     signals.doctor = Some(doctor);
                     signals.checked_at = Some(SystemTime::now());
                 }
-                sync_window(&app, &signals);
+                sync_window(&windows.map, &signals);
             }
             Ok(Message::Updates(updates)) => {
                 running.updates = false;
@@ -99,10 +105,10 @@ pub fn run(
         }
         let reread = store.reread();
         if reread {
-            settings_control::update(&store, None);
+            windows.settings.update(|window, _| window.refresh());
         }
         if edited || reread {
-            app.update_if(|window, _| window.has_shown());
+            windows.map.update_if(|window, _| window.has_shown());
         }
         let settings = store.current();
         let preferences = settings.preferences();
@@ -113,7 +119,7 @@ pub fn run(
         notifier.set_config(preferences.notify);
         let observation = observe(&mac.checkout);
         if system.is_some() && system != observation.system {
-            reload_map(&app, &mac);
+            reload_map(&windows.map, &mac);
         }
         system.clone_from(&observation.system);
         schedule.observe(observation);

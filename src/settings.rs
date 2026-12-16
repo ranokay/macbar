@@ -190,21 +190,6 @@ impl Preferences {
     }
 }
 
-/// An edit made in the Settings window: the preferences it showed, and what
-/// they should become.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Edit {
-    pub from: Preferences,
-    pub to: Preferences,
-}
-
-impl Edit {
-    pub fn parse(text: &str) -> Result<Edit, String> {
-        parse_strict(text)
-    }
-}
-
 /// A validated selection of a declared terminal and editor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -486,6 +471,14 @@ impl TimeOfDay {
     pub fn minutes(self) -> u16 {
         self.minutes
     }
+
+    pub fn hour(self) -> u8 {
+        (self.minutes / 60) as u8
+    }
+
+    pub fn minute(self) -> u8 {
+        (self.minutes % 60) as u8
+    }
 }
 
 impl TryFrom<String> for TimeOfDay {
@@ -508,7 +501,7 @@ impl Serialize for TimeOfDay {
 
 impl std::fmt::Display for TimeOfDay {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}:{:02}", self.minutes() / 60, self.minutes() % 60)
+        write!(f, "{:02}:{:02}", self.hour(), self.minute())
     }
 }
 

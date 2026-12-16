@@ -84,6 +84,7 @@ const SCENES: &[Scene] = &[
 fn main() {
     rune::App::new(AppSpec {
         scenes: SCENES,
+        families: window::FONTS,
         min_size: Some(window::MIN_SIZE),
         on_key: Some(window::on_key),
         ..AppSpec::new("Macbar", window::SIZE, init, window::view)

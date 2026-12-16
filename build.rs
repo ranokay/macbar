@@ -1,14 +1,9 @@
-//! Embeds Rune's revision and compiles the native windows in `swift/`.
-
 use std::env;
-use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::path::PathBuf;
+use std::process;
 
 use serde::Deserialize;
-
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Deserialize)]
 struct Lockfile {
@@ -21,111 +16,41 @@ struct Package {
     source: Option<String>,
 }
 
-/// What `swiftc -print-target-info` says about linking its libraries.
-#[derive(Deserialize)]
-struct TargetInfo {
-    paths: TargetPaths,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TargetPaths {
-    runtime_library_paths: Vec<PathBuf>,
-}
-
 fn main() {
-    if let Err(err) = build() {
-        eprintln!("build.rs: {err}");
-        process::exit(1);
-    }
-}
-
-fn build() -> Result<()> {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    println!("cargo:rerun-if-changed=Cargo.toml");
-    println!("cargo:rustc-env=RUNE_REV={}", locked_rune_rev(&root)?);
-    compile_swift(&root.join("swift"))
-}
-
-fn locked_rune_rev(root: &Path) -> Result<String> {
     println!("cargo:rerun-if-changed=Cargo.lock");
-    let path = root.join("Cargo.lock");
-    let rev = fs::read_to_string(&path)
-        .map_err(|err| err.to_string())
-        .and_then(|text| toml::from_str::<Lockfile>(&text).map_err(|err| err.to_string()))
-        .and_then(|lock| rune_rev(&lock));
-    rev.map_err(|err| format!("{}: {err}", path.display()).into())
-}
-
-/// Compiles `swift/` into a static library and links it (WA-009). The objects
-/// name the frameworks they need; only where Swift's own libraries live has to
-/// be passed on.
-fn compile_swift(sources: &Path) -> Result<()> {
-    println!("cargo:rerun-if-changed={}", sources.display());
-    println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
-    let arch = match env::var("CARGO_CFG_TARGET_ARCH")?.as_str() {
-        "aarch64" => "arm64".to_owned(),
-        arch => arch.to_owned(),
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    let Some(manifest_dir) = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from) else {
+        eprintln!("build.rs: CARGO_MANIFEST_DIR is unset");
+        process::exit(1);
     };
-    let target = format!(
-        "{arch}-apple-macosx{}",
-        env::var("MACOSX_DEPLOYMENT_TARGET")?
-    );
-    let out = PathBuf::from(env::var("OUT_DIR")?);
-    let mut files = fs::read_dir(sources)?
-        .map(|entry| Ok(entry?.path()))
-        .collect::<Result<Vec<_>>>()?;
-    files.retain(|file| {
-        file.extension()
-            .is_some_and(|extension| extension == "swift")
-    });
-    files.sort();
-
-    let optimize = if env::var("PROFILE")? == "release" {
-        "-O"
-    } else {
-        "-Onone"
+    let lock_path = manifest_dir.join("Cargo.lock");
+    let text = match fs::read_to_string(&lock_path) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("build.rs: cannot read {}: {err}", lock_path.display());
+            process::exit(1);
+        }
     };
-    run(swiftc(&target)
-        .args(["-emit-library", "-static", "-parse-as-library"])
-        .args([
-            "-module-name",
-            "MacbarWindows",
-            "-whole-module-optimization",
-        ])
-        .args(["-swift-version", "6", "-default-isolation", "MainActor"])
-        .args(["-warnings-as-errors", optimize, "-o"])
-        .arg(out.join("libmacbar_windows.a"))
-        .args(files))?;
-    let info: TargetInfo =
-        serde_json::from_slice(&run(swiftc(&target).arg("-print-target-info"))?)?;
-    println!("cargo:rustc-link-search=native={}", out.display());
-    println!("cargo:rustc-link-lib=static=macbar_windows");
-    for path in info.paths.runtime_library_paths {
-        println!("cargo:rustc-link-search=native={}", path.display());
-    }
-    Ok(())
-}
-
-fn swiftc(target: &str) -> Command {
-    let mut command = Command::new("/usr/bin/xcrun");
-    command.args(["--sdk", "macosx", "swiftc", "-target", target]);
-    command
-}
-
-/// The command's output, or an error with what it printed.
-fn run(command: &mut Command) -> Result<Vec<u8>> {
-    let output = command.output()?;
-    if !output.status.success() {
-        let printed = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("{command:?} failed: {}\n{printed}", output.status).into());
-    }
-    Ok(output.stdout)
+    let lock: Lockfile = match toml::from_str(&text) {
+        Ok(lock) => lock,
+        Err(err) => {
+            eprintln!("build.rs: cannot parse {}: {err}", lock_path.display());
+            process::exit(1);
+        }
+    };
+    let rev = match rune_rev(&lock) {
+        Ok(rev) => rev,
+        Err(error) => {
+            eprintln!("build.rs: {}: {error}", lock_path.display());
+            process::exit(1);
+        }
+    };
+    println!("cargo:rustc-env=RUNE_REV={rev}");
 }
 
 /// Cargo exposes no dependency revision to a build script (WA-007), so read
 /// the `rev=` from the lock's `rune` package git source.
-fn rune_rev(lock: &Lockfile) -> std::result::Result<String, String> {
+fn rune_rev(lock: &Lockfile) -> Result<String, String> {
     let Some(package) = lock.package.iter().find(|package| package.name == "rune") else {
         return Err("has no rune package".to_owned());
     };

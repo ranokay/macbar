@@ -89,7 +89,7 @@ commands() {
     {"name": "doctor", "destructive": false, "description": "Report the macbar this skill started: pid, scenario, settings, state, menu bar position, cua-driver permissions"},
     {"name": "launch", "destructive": true, "description": "Build and start macbar: launch [--scenario clear|todo|problem|unknown|map|live] [--bundle] [--settings PATH]"},
     {"name": "map", "destructive": false, "description": "Render the Map window headless from tests/fixtures/map, no desktop involved: map --out DIR [--scene NAME]... [--theme light|dark]..."},
-    {"name": "windows", "destructive": false, "description": "Render the native Settings window, its error states and About, without showing them: windows --out DIR [--scene NAME]... [--theme light|dark]..."},
+    {"name": "settings", "destructive": false, "description": "Render the Settings window headless from tests/settings, no desktop involved: settings --out DIR [--scene NAME]... [--theme light|dark]..."},
     {"name": "open-menu", "destructive": true, "description": "Click the menu bar item through cua-driver so its native menu opens"},
     {"name": "open-submenu", "destructive": true, "description": "Click the row of the open menu whose text contains LABEL so its submenu opens: open-submenu LABEL"},
     {"name": "screenshot", "destructive": false, "description": "With a menu open, capture its windows alone; with none, crop the menu bar around the item: screenshot --out FILE"},
@@ -301,7 +301,17 @@ menu_click() {
 	reply "\"ok\": true, \"command\": $(str "$name")"
 }
 
-# Renders of the example KIND, map or windows, over its fixtures: nothing
+# One scene, as large as its window. One that fits its content tells its size in
+# the tree, while Rune gives a PNG the size the window starts with.
+draw() {
+	local example=$1 scene=$2 theme=$3 file=$4 size
+	mkdir -p "$state"
+	"$example" --tree "$state/tree.json" --scene "$scene" --theme "$theme" --settle >&2 || return 1
+	size=$(yq -p=json '.viewport | join("x")' "$state/tree.json") || return 1
+	"$example" --snap "$file" --size "$size" --scene "$scene" --theme "$theme" --settle >&2
+}
+
+# Renders of the example KIND, map or settings, over its fixtures: nothing
 # opens on the desktop, so this never shows the user's windows. The scenes are
 # the example's own (`--list-scenes`), so this never lists them.
 render() {
@@ -363,7 +373,7 @@ render() {
 	for scene in $scenes; do
 		for theme in $themes; do
 			file=$out/$kind-$scene-$theme.png
-			"$example" --snap "$file" --scene "$scene" --theme "$theme" --settle >&2 ||
+			draw "$example" "$scene" "$theme" "$file" ||
 				refuse "rendering $scene in $theme failed after $count renders" "cargo run --example $kind -- --snap OUT.png --scene $scene --theme $theme --settle"
 			renders="$renders${renders:+, }$(str "$file")"
 			count=$((count + 1))
@@ -376,8 +386,8 @@ map() {
 	render map apps "$@"
 }
 
-windows() {
-	render windows settings-general "$@"
+settings() {
+	render settings general "$@"
 }
 
 stop() {
@@ -401,7 +411,7 @@ commands) commands ;;
 doctor) doctor ;;
 launch) launch "$@" ;;
 map) map "$@" ;;
-windows) windows "$@" ;;
+settings) settings "$@" ;;
 open-menu | close-menu) menu_click "$command" "$@" ;;
 open-submenu) open_submenu "$@" ;;
 screenshot) screenshot "$@" ;;
