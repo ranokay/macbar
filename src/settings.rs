@@ -128,7 +128,7 @@ impl Editor {
 
 const FILE: &str = "{file}";
 
-/// An editor's argv, with `{file}` in exactly one argument.
+/// An editor's argv, with `{file}` in it exactly once.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "Vec<String>")]
 pub struct EditorRun(Argv);
@@ -138,23 +138,22 @@ impl TryFrom<Vec<String>> for EditorRun {
 
     fn try_from(argv: Vec<String>) -> Result<Self, String> {
         let argv = Argv::try_from(argv)?;
-        match argv.args.iter().filter(|arg| arg.contains(FILE)).count() {
+        match argv.args.iter().map(|arg| arg.matches(FILE).count()).sum() {
             1 => Ok(Self(argv)),
             found => Err(format!(
-                "expected exactly one argument containing {FILE}, got {found}"
+                "expected {FILE} exactly once in the arguments, got {found}"
             )),
         }
     }
 }
 
 fn with_file(argument: &str, target: &OsStr) -> OsString {
-    let mut expanded = OsString::new();
-    for (index, part) in argument.split(FILE).enumerate() {
-        if index > 0 {
-            expanded.push(target);
-        }
-        expanded.push(part);
-    }
+    let Some((before, after)) = argument.split_once(FILE) else {
+        return argument.into();
+    };
+    let mut expanded = OsString::from(before);
+    expanded.push(target);
+    expanded.push(after);
     expanded
 }
 

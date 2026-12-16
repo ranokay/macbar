@@ -48,7 +48,7 @@ impl Dock {
         let before = open.map || open.settings;
         change(&mut open);
         let after = open.map || open.settings;
-        drop(open);
+        // Queued under the lock, so two threads cannot ask in the wrong order.
         if before != after {
             self.app.set_dock_icon(after);
         }

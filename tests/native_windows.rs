@@ -13,7 +13,8 @@ use macbar::settings_window::{self, Content, Handlers};
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAppearanceNameAqua, NSButton, NSControl, NSControlStateValueOn, NSSwitch, NSView, NSWindow,
+    NSAppearanceNameAqua, NSButton, NSControl, NSControlStateValueOn, NSPopUpButton, NSSwitch,
+    NSView, NSWindow,
 };
 
 static EDITS: Mutex<Vec<Preferences>> = Mutex::new(Vec::new());
@@ -42,11 +43,7 @@ fn main() {
     native::wait(SETTLE);
     let window = native::window(&app);
     assert_eq!(window.title().to_string(), "General");
-    let buttons: Vec<Retained<NSButton>> = controls(&window);
-    let [open_file] = buttons.as_slice() else {
-        panic!("{} buttons in General, not Open File alone", buttons.len());
-    };
-    click(open_file);
+    click(&open_file_button(&window));
     assert_eq!(OPENED.load(Ordering::SeqCst), 1, "the file was asked for");
 
     native::select_pane(&window, 1);
@@ -131,6 +128,18 @@ fn click(control: &NSControl) {
     // SAFETY: performClick is an action on the main thread, with no sender.
     unsafe { control.performClick(None) };
     native::wait(Duration::from_millis(100));
+}
+
+/// The General pane's one push button. Where AppKit backs a picker, it is a
+/// button too, so those are left out.
+fn open_file_button(window: &NSWindow) -> Retained<NSButton> {
+    let mut buttons: Vec<Retained<NSButton>> = controls(window);
+    buttons.retain(|button| button.downcast_ref::<NSPopUpButton>().is_none());
+    let [button] = buttons.as_slice() else {
+        let classes: Vec<_> = buttons.iter().map(|button| button.class()).collect();
+        panic!("not one push button in General: {classes:?}");
+    };
+    button.clone()
 }
 
 /// The pane's switches from top to bottom. SwiftUI backs each with AppKit's.

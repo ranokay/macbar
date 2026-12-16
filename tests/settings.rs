@@ -366,7 +366,7 @@ fn editor_runs_require_an_absolute_program_and_exactly_one_file_placeholder() {
     );
     assert_eq!(
         EditorRun::try_from(vec!["/usr/bin/open".to_owned()]).expect_err("no placeholder"),
-        "expected exactly one argument containing {file}, got 0"
+        "expected {file} exactly once in the arguments, got 0"
     );
     assert_eq!(
         EditorRun::try_from(vec![
@@ -375,7 +375,15 @@ fn editor_runs_require_an_absolute_program_and_exactly_one_file_placeholder() {
             "{file}".to_owned()
         ])
         .expect_err("two placeholders"),
-        "expected exactly one argument containing {file}, got 2"
+        "expected {file} exactly once in the arguments, got 2"
+    );
+    assert_eq!(
+        EditorRun::try_from(vec![
+            "/usr/bin/open".to_owned(),
+            "editor://{file}?again={file}".to_owned()
+        ])
+        .expect_err("two placeholders in one argument"),
+        "expected {file} exactly once in the arguments, got 2"
     );
 }
 

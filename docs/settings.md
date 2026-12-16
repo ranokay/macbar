@@ -81,8 +81,8 @@ The editors the Map and the Settings window can open a file in, by the name
 they show. At least one.
 
 - `bundle_id`: as for a terminal.
-- `run`: the program, an absolute path, and its arguments. Exactly one argument
-  contains `{file}`, which becomes `<path>:<line>`, or `<path>` when no line is
+- `run`: the program, an absolute path, and its arguments. They hold `{file}`
+  exactly once, which becomes `<path>:<line>`, or `<path>` when no line is
   known or the path itself holds a colon.
 
 Start an editor through `/usr/bin/open`, as the Dock does, rather than through

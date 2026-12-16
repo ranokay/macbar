@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use macbar::about;
+use macbar::about_panel::About;
 use macbar::mac::{Failure, Subcommand};
 use macbar::report::Status;
 
@@ -43,6 +44,28 @@ fn the_links_name_this_version_and_the_decision() {
     assert_eq!(
         about::ADR_URL,
         "https://github.com/ranokay/dotfiles/blob/main/docs/adr/0020-macbar.md"
+    );
+}
+
+#[test]
+fn the_log_link_escapes_what_a_url_cannot_hold() {
+    let about = About::new("21", Some(Path::new("/Users/me/Log files/mac#bar.log")));
+    let log = about.links.last().expect("a Log link");
+    assert_eq!(log.title, "Log");
+    assert_eq!(log.target, "file:///Users/me/Log%20files/mac%23bar.log");
+}
+
+#[test]
+fn the_bundle_asks_for_the_macos_it_was_built_for() {
+    let plist = include_str!("../bundle/Info.plist");
+    let (_, rest) = plist
+        .split_once("<key>LSMinimumSystemVersion</key>")
+        .expect("a minimum macOS");
+    let minimum = rest.trim_start().strip_prefix("<string>");
+    let minimum = minimum.and_then(|rest| rest.split_once("</string>"));
+    assert_eq!(
+        minimum.map(|(version, _)| version),
+        Some(env!("MACOSX_DEPLOYMENT_TARGET"))
     );
 }
 

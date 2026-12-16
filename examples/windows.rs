@@ -111,7 +111,8 @@ fn refuse(message: &str) -> ! {
 
 /// The whole window, title bar included, as AppKit draws it.
 fn snapshot(window: &NSWindow, to: &Path) {
-    // SAFETY: superview is a plain getter; the frame view outlives this call.
+    // SAFETY: a getter on a live view; the window, which outlives `frame`, owns
+    // the frame view.
     let frame = window
         .contentView()
         .and_then(|content| unsafe { content.superview() })

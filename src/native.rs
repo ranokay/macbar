@@ -16,15 +16,16 @@ pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Sends `value` to a Swift function that takes one JSON string.
+/// Sends `value` to a Swift function that takes one JSON string. The string is
+/// freed when `receive` returns, so it has to copy what it keeps.
 pub(crate) fn send(value: &impl Serialize, receive: unsafe extern "C" fn(*const c_char)) {
     let json = serde_json::to_string(value)
         .map_err(|err| err.to_string())
         .and_then(|json| CString::new(json).map_err(|err| err.to_string()));
     match json {
         Ok(json) => on_main(move || {
-            // SAFETY: every caller passes a function of swift/Bridge.swift that
-            // runs on the main thread and copies the string before it returns.
+            // SAFETY: on the main thread; every caller passes a function of
+            // swift/Bridge.swift, which all decode the string before returning.
             unsafe { receive(json.as_ptr()) }
         }),
         Err(err) => eprintln!("macbar: a native window could not be updated: {err}"),
