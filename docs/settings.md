@@ -147,9 +147,10 @@ the form there, so an edit never replaces a file it could not read.
 - `notify.click_opens`: what clicking a notification opens: `"map"` or
   `"menu"`.
 - `notify.quiet_hours`: while `enabled`, nothing is announced from `from` until
-  `to`, both `HH:MM` on a 24-hour clock and different from each other; an end
-  before the start crosses midnight. What happens in quiet hours is not
-  announced later.
+  `to`, both `HH:MM` on a 24-hour clock. An end before the start crosses
+  midnight, and equal times mean the whole day. What happens in quiet hours is
+  not announced later. An action that could not start still notifies: it
+  answers a click.
 - `terminal`, `editor`: the name of a declared terminal and a declared editor.
 
 ## Checking both files
