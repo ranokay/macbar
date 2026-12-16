@@ -1,80 +1,19 @@
-//! Display strings, descriptions and standalone value behavior for settings.
+//! Standalone behavior of the settings value types.
 
 use std::path::PathBuf;
 
 use macbar::settings::{
-    AbsolutePath, Argv, ClickOpens, EditorKind, GithubMinutes, IconStyle, Launch, MacMinutes,
-    NonEmpty, QuietHours, RelativePath, TimeOfDay,
+    AbsolutePath, Argv, GithubMinutes, MacMinutes, NonEmpty, QuietHours, RelativePath, TimeOfDay,
 };
-
-fn non_empty(value: &str) -> NonEmpty {
-    NonEmpty::try_from(value.to_owned()).expect("a non-empty string")
-}
-
-fn open(target: &str) -> Launch {
-    Launch::Open(non_empty(target))
-}
-
-fn run(argv: &[&str]) -> Launch {
-    Launch::Run(
-        Argv::try_from(argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).expect("argv"),
-    )
-}
 
 fn time(text: &str) -> TimeOfDay {
     TimeOfDay::parse(text).expect("a valid time")
 }
 
 #[test]
-fn launch_describes_its_arguments() {
-    let open = open("warp://tab_config/mac_apply?new_window=true");
-    assert_eq!(
-        open.describe(),
-        "opens warp://tab_config/mac_apply?new_window=true"
-    );
-
-    let argv = Argv::try_from(
-        [
-            "/Applications/Rex.app/Contents/MacOS/rex",
-            "run",
-            "--",
-            "mac",
-            "doctor",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-    )
-    .expect("absolute argv");
-    assert_eq!(
-        argv.program,
-        PathBuf::from("/Applications/Rex.app/Contents/MacOS/rex")
-    );
-    assert_eq!(argv.args, ["run", "--", "mac", "doctor"]);
-    assert_eq!(
-        Launch::Run(argv).describe(),
-        "runs /Applications/Rex.app/Contents/MacOS/rex run -- mac doctor"
-    );
-
-    let quoted = run(&["/bin/echo", "two words", ""]);
-    assert_eq!(quoted.describe(), "runs /bin/echo \"two words\" \"\"");
-}
-
-#[test]
-fn the_labels_are_the_ones_the_windows_show() {
-    assert_eq!(IconStyle::Template.label(), "Ring (template)");
-    assert_eq!(IconStyle::Colour.label(), "Ring, coloured by state");
-    assert_eq!(ClickOpens::Map.label(), "the Map, failing rows first");
-    assert_eq!(ClickOpens::Menu.label(), "the menu");
-    assert_eq!(macbar::settings::MacMinutes::Five.label(), "5 minutes");
-    assert_eq!(macbar::settings::MacMinutes::Thirty.label(), "30 minutes");
-    assert_eq!(macbar::settings::GithubMinutes::Sixty.label(), "hour");
-    assert_eq!(EditorKind::Vscode.label(), "VS Code");
-    assert_eq!(EditorKind::Zed.label(), "Zed");
-}
-
-#[test]
 fn quiet_hours_may_cross_midnight_and_ends_are_exclusive() {
     let night = QuietHours {
+        enabled: true,
         from: time("22:00"),
         to: time("08:00"),
     };
@@ -87,6 +26,7 @@ fn quiet_hours_may_cross_midnight_and_ends_are_exclusive() {
     assert!(!night.contains(time("12:00")));
 
     let day = QuietHours {
+        enabled: true,
         from: time("09:00"),
         to: time("17:00"),
     };
@@ -94,6 +34,15 @@ fn quiet_hours_may_cross_midnight_and_ends_are_exclusive() {
     assert!(day.contains(time("09:00")));
     assert!(day.contains(time("16:59")));
     assert!(!day.contains(time("17:00")));
+
+    let all_day = QuietHours {
+        enabled: true,
+        from: time("22:00"),
+        to: time("22:00"),
+    };
+    for at in ["00:00", "12:00", "21:59", "22:00", "23:59"] {
+        assert!(all_day.contains(time(at)), "{at}");
+    }
 
     assert_eq!(time("08:05").to_string(), "08:05");
     assert_eq!(time("00:00").minutes(), 0);
@@ -134,16 +83,17 @@ fn the_validated_newtypes_reject_their_bad_values() {
     );
     assert!(
         RelativePath::try_from(PathBuf::from("/etc/macbar.nix")).is_err(),
-        "absolute declared_in"
+        "absolute preferences path"
     );
     assert!(
         RelativePath::try_from(PathBuf::from("../macbar.nix")).is_err(),
-        "parent declared_in"
+        "parent preferences path"
     );
     assert!(
-        NonEmpty::try_from("  ".to_owned()).is_err(),
-        "blank terminal"
+        RelativePath::try_from(PathBuf::from("  ")).is_err(),
+        "blank preferences path"
     );
+    assert!(NonEmpty::try_from("  ".to_owned()).is_err(), "blank name");
     assert!(
         Argv::try_from(Vec::new()).is_err(),
         "an empty run is rejected"

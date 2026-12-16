@@ -31,8 +31,9 @@ use objc2_foundation::{
 
 use crate::icon;
 use crate::menu::{self, Action, Entry, Row, Tone};
-use crate::settings::{IconStyle, Settings};
+use crate::settings::IconStyle;
 use crate::signals::{Light, Signals};
+use crate::store::SettingsStore;
 
 const ICON_POINTS: f64 = 18.0;
 const HEADER_ICON_POINTS: f64 = 22.0;
@@ -46,7 +47,7 @@ thread_local! {
 
 struct TargetIvars {
     signals: SharedSignals,
-    settings: Settings,
+    store: SettingsStore,
     on_action: Arc<dyn Fn(Action) + Send + Sync>,
     /// The actions of the items last built; each item's tag indexes this list.
     actions: RefCell<Vec<Action>>,
@@ -97,7 +98,8 @@ impl MenuTarget {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let entries = menu::build(&signals, &self.ivars().settings, SystemTime::now());
+        let settings = self.ivars().store.current();
+        let entries = menu::build(&signals, &settings, SystemTime::now());
         self.ivars().actions.borrow_mut().clear();
         menu.removeAllItems();
         append_items(mtm, menu, &entries, self);
@@ -109,7 +111,6 @@ struct Native {
     item: Retained<NSStatusItem>,
     button: Retained<NSStatusBarButton>,
     menu: Retained<NSMenu>,
-    icon_style: IconStyle,
     // AppKit holds menu delegates weakly and item targets unretained:
     // https://developer.apple.com/documentation/appkit/nsmenu/delegate
     target: Retained<MenuTarget>,
@@ -129,7 +130,7 @@ pub struct StatusItem;
 impl StatusItem {
     pub fn new(
         signals: SharedSignals,
-        settings: Settings,
+        store: SettingsStore,
         on_action: Arc<dyn Fn(Action) + Send + Sync>,
     ) -> Result<Self, String> {
         let mtm = MainThreadMarker::new()
@@ -146,8 +147,8 @@ impl StatusItem {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let light = initial.light();
-        let icon_style = settings.icon;
-        apply_icon(&button, light, icon_style)?;
+        let settings = store.current();
+        apply_icon(&button, light, settings.preferences().icon)?;
         button.setToolTip(Some(&NSString::from_str(&initial.summary())));
 
         // SAFETY: main-thread NSObject initialization immediately after set_ivars.
@@ -155,7 +156,7 @@ impl StatusItem {
             msg_send![
                 super(mtm.alloc().set_ivars(TargetIvars {
                     signals,
-                    settings,
+                    store,
                     on_action,
                     actions: RefCell::default(),
                 })),
@@ -173,7 +174,6 @@ impl StatusItem {
                 item,
                 button,
                 menu,
-                icon_style,
                 target,
             });
         });
@@ -190,10 +190,10 @@ impl StatusItem {
         });
     }
 
-    pub fn set_icon(&self, light: Light) {
+    pub fn set_icon(&self, light: Light, style: IconStyle) {
         run_on_main(move || {
             with_item(|native| {
-                if let Err(err) = apply_icon(&native.button, light, native.icon_style) {
+                if let Err(err) = apply_icon(&native.button, light, style) {
                     eprintln!("macbar: the icon could not change: {err}");
                 }
                 log_position(native);

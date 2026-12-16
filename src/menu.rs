@@ -149,7 +149,7 @@ pub fn terminal_command(name: ActionName) -> String {
 pub fn terminal_action(settings: &Settings, name: ActionName) -> Action {
     Action::Terminal {
         command: terminal_command(name),
-        launch: settings.actions.get(name).clone(),
+        launch: settings.terminal().actions.get(name).clone(),
     }
 }
 

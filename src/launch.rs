@@ -12,27 +12,28 @@ use crate::mac;
 use crate::settings::{Editor, Launch};
 use crate::window::Window;
 
-/// Runs the configured editor CLI with these arguments and returns once it
+/// Runs the configured editor with these arguments and returns once it
 /// started. A non-zero exit is reported to the window when it happens, so the
 /// UI never waits on it.
 pub fn open_in_editor(
     editor: &Editor,
+    name: &str,
     args: &[OsString],
     app: Option<AppHandle<Window>>,
 ) -> io::Result<()> {
     let mut child = mac::spawn(
-        Command::new(editor.command.as_path())
+        Command::new(editor.program())
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null()),
     )?;
     let args = args.to_vec();
-    let label = editor.label_command();
+    let name = name.to_owned();
     thread::spawn(move || {
         let error = match child.wait() {
             Ok(status) if status.success() => return,
-            Ok(status) => format!("{label} failed: {status}"),
-            Err(err) => format!("{label} failed: {err}"),
+            Ok(status) => format!("{name} failed: {status}"),
+            Err(err) => format!("{name} failed: {err}"),
         };
         eprintln!("macbar: {error}");
         if let Some(app) = app {
@@ -111,11 +112,10 @@ fn run_directly(program: &Path, args: &[String]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use crate::settings::{Argv, EditorCommand, EditorKind};
+    use crate::settings::{Argv, Editor, EditorRun, NonEmpty};
 
     #[test]
     fn run_directly_waits_for_the_program_and_reports_its_status() {
@@ -150,11 +150,14 @@ mod tests {
     #[test]
     fn open_in_editor_reports_a_missing_program() {
         let editor = Editor {
-            kind: EditorKind::Vscode,
-            command: EditorCommand::try_from(PathBuf::from("/nonexistent/macbar-test-editor"))
-                .expect("absolute path"),
+            bundle_id: NonEmpty::try_from("test.editor".to_owned()).expect("bundle id"),
+            run: EditorRun::try_from(vec![
+                "/nonexistent/macbar-test-editor".to_owned(),
+                "{file}".to_owned(),
+            ])
+            .expect("editor run"),
         };
-        let error = open_in_editor(&editor, &[], None).expect_err("missing editor");
+        let error = open_in_editor(&editor, "Test", &[], None).expect_err("missing editor");
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
     }
 }
