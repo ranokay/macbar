@@ -192,3 +192,50 @@ fn check_now_refreshes_both_groups() {
         }
     );
 }
+
+#[test]
+fn a_shortened_interval_that_is_already_overdue_triggers_the_check() {
+    let (mut schedule, mut clock) = started();
+    clock.pass(6 * 60);
+    assert_eq!(tick(&mut schedule, &clock, IDLE), IDLE);
+    schedule.set_intervals(Duration::from_secs(5 * 60), Duration::from_secs(30 * 60));
+    assert_eq!(
+        tick(&mut schedule, &clock, IDLE),
+        Due {
+            local: true,
+            updates: false
+        },
+        "the elapsed 6 minutes is overdue for 5 minutes"
+    );
+    schedule.set_intervals(Duration::from_secs(15 * 60), Duration::from_secs(30 * 60));
+    clock.pass(5);
+    assert_eq!(
+        tick(&mut schedule, &clock, IDLE),
+        IDLE,
+        "lengthening the interval waits for the next full period"
+    );
+}
+
+#[test]
+fn a_shortened_updates_interval_that_is_overdue_triggers_github() {
+    let mut schedule = new_schedule(5 * 60, 60 * 60);
+    let clock = Clock::new();
+    let mut clock = clock;
+    let both = Due {
+        local: true,
+        updates: true,
+    };
+    assert_eq!(tick(&mut schedule, &clock, IDLE), both);
+    // Keep local checks from getting in the way by ticking through them.
+    for _ in 0..3 {
+        clock.pass(5 * 60);
+        let _ = tick(&mut schedule, &clock, IDLE);
+    }
+    clock.pass(60);
+    let _ = tick(&mut schedule, &clock, IDLE);
+    schedule.set_intervals(Duration::from_secs(5 * 60), Duration::from_secs(15 * 60));
+    assert!(
+        tick(&mut schedule, &clock, IDLE).updates,
+        "the elapsed 16 minutes is overdue for the shortened 15 minute interval"
+    );
+}

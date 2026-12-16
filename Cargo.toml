@@ -1,6 +1,6 @@
 [package]
 name = "macbar"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 description = "A menu bar status item and map for one Mac's nix-darwin configuration"
@@ -50,13 +50,15 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSObject",
   "NSString",
 ] }
+percent-encoding = "2"
 rune = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24", default-features = false }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "3047c48a0c1fbe74e7f9b3408f3f8304f4107b24" }
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"
+tempfile = "3"
 
 [dev-dependencies]
 jsonschema = { version = "0.66", default-features = false }

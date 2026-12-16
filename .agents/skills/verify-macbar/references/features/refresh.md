@@ -1,6 +1,6 @@
 # Refresh
 
-macbar reads the local signals every 15 minutes and `mac updates` every 30 minutes by default; `--settings` can set 5, 15 or 30 for local signals and 15, 30 or 60 for GitHub. Wake, a new `/run/current-system` and a moved HEAD still check the local signals at once. Opening the menu never waits; its checked line says how long ago the local signals were read, or "Checking…" while a read runs.
+macbar reads the local signals every 15 minutes and `mac updates` every 30 minutes by default; Settings can set 5, 15 or 30 for local signals and 15, 30 or 60 for GitHub. Wake, a new `/run/current-system` and a moved HEAD still check the local signals at once. Opening the menu never waits; its checked line says how long ago the local signals were read, or "Checking…" while a read runs.
 
 ## Sub-features
 

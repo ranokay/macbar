@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::mac::{Failure, Reading};
@@ -102,6 +103,9 @@ pub enum Action {
     Quit,
 }
 
+/// Carries an [`Action`] out, from any thread.
+pub type OnAction = Arc<dyn Fn(Action) + Send + Sync>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionName {
     Apply,
@@ -149,7 +153,7 @@ pub fn terminal_command(name: ActionName) -> String {
 pub fn terminal_action(settings: &Settings, name: ActionName) -> Action {
     Action::Terminal {
         command: terminal_command(name),
-        launch: settings.actions.get(name).clone(),
+        launch: settings.terminal().actions.get(name).clone(),
     }
 }
 

@@ -11,7 +11,6 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{
@@ -30,9 +29,11 @@ use objc2_foundation::{
 };
 
 use crate::icon;
-use crate::menu::{self, Action, Entry, Row, Tone};
-use crate::settings::{IconStyle, Settings};
+use crate::menu::{self, Action, Entry, OnAction, Row, Tone};
+use crate::native::on_main;
+use crate::settings::IconStyle;
 use crate::signals::{Light, Signals};
+use crate::store::SettingsStore;
 
 const ICON_POINTS: f64 = 18.0;
 const HEADER_ICON_POINTS: f64 = 22.0;
@@ -46,8 +47,8 @@ thread_local! {
 
 struct TargetIvars {
     signals: SharedSignals,
-    settings: Settings,
-    on_action: Arc<dyn Fn(Action) + Send + Sync>,
+    store: SettingsStore,
+    on_action: OnAction,
     /// The actions of the items last built; each item's tag indexes this list.
     actions: RefCell<Vec<Action>>,
 }
@@ -97,7 +98,8 @@ impl MenuTarget {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let entries = menu::build(&signals, &self.ivars().settings, SystemTime::now());
+        let settings = self.ivars().store.current();
+        let entries = menu::build(&signals, &settings, SystemTime::now());
         self.ivars().actions.borrow_mut().clear();
         menu.removeAllItems();
         append_items(mtm, menu, &entries, self);
@@ -109,7 +111,6 @@ struct Native {
     item: Retained<NSStatusItem>,
     button: Retained<NSStatusBarButton>,
     menu: Retained<NSMenu>,
-    icon_style: IconStyle,
     // AppKit holds menu delegates weakly and item targets unretained:
     // https://developer.apple.com/documentation/appkit/nsmenu/delegate
     target: Retained<MenuTarget>,
@@ -129,8 +130,8 @@ pub struct StatusItem;
 impl StatusItem {
     pub fn new(
         signals: SharedSignals,
-        settings: Settings,
-        on_action: Arc<dyn Fn(Action) + Send + Sync>,
+        store: SettingsStore,
+        on_action: OnAction,
     ) -> Result<Self, String> {
         let mtm = MainThreadMarker::new()
             .ok_or_else(|| "the menu bar item must be created on the main thread".to_owned())?;
@@ -146,8 +147,8 @@ impl StatusItem {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let light = initial.light();
-        let icon_style = settings.icon;
-        apply_icon(&button, light, icon_style)?;
+        let settings = store.current();
+        apply_icon(&button, light, settings.preferences().icon)?;
         button.setToolTip(Some(&NSString::from_str(&initial.summary())));
 
         // SAFETY: main-thread NSObject initialization immediately after set_ivars.
@@ -155,7 +156,7 @@ impl StatusItem {
             msg_send![
                 super(mtm.alloc().set_ivars(TargetIvars {
                     signals,
-                    settings,
+                    store,
                     on_action,
                     actions: RefCell::default(),
                 })),
@@ -173,7 +174,6 @@ impl StatusItem {
                 item,
                 button,
                 menu,
-                icon_style,
                 target,
             });
         });
@@ -181,7 +181,7 @@ impl StatusItem {
     }
 
     pub fn set_tooltip(&self, tooltip: String) {
-        run_on_main(move || {
+        on_main(move || {
             with_item(|native| {
                 native
                     .button
@@ -190,10 +190,10 @@ impl StatusItem {
         });
     }
 
-    pub fn set_icon(&self, light: Light) {
-        run_on_main(move || {
+    pub fn set_icon(&self, light: Light, style: IconStyle) {
+        on_main(move || {
             with_item(|native| {
-                if let Err(err) = apply_icon(&native.button, light, native.icon_style) {
+                if let Err(err) = apply_icon(&native.button, light, style) {
                     eprintln!("macbar: the icon could not change: {err}");
                 }
                 log_position(native);
@@ -203,7 +203,7 @@ impl StatusItem {
 
     /// Pops the status item's menu open, as a click on the item would.
     pub fn open_menu(&self) {
-        run_on_main(|| {
+        on_main(|| {
             with_item(|native| {
                 // SAFETY: the button is a live NSControl on the main thread and
                 // performClick opens its status item menu.
@@ -216,7 +216,7 @@ impl StatusItem {
 
     /// Rebuilds the menu, so one that is open when a reading lands shows it.
     pub fn refresh_menu(&self) {
-        run_on_main(|| {
+        on_main(|| {
             with_item(|native| {
                 if let Some(mtm) = MainThreadMarker::new() {
                     native.target.rebuild(mtm, &native.menu);
@@ -226,7 +226,7 @@ impl StatusItem {
     }
 
     pub fn remove(&self) {
-        run_on_main(|| {
+        on_main(|| {
             STATUS_ITEM.with(|slot| {
                 *slot.borrow_mut() = None;
             });
@@ -244,14 +244,6 @@ fn apply_icon(button: &NSStatusBarButton, light: Light, style: IconStyle) -> Res
     button.setImage(Some(&image));
     button.setAccessibilityLabel(Some(&NSString::from_str(&label)));
     Ok(())
-}
-
-fn run_on_main(work: impl FnOnce() + Send + 'static) {
-    if MainThreadMarker::new().is_some() {
-        work();
-    } else {
-        DispatchQueue::main().exec_async(work);
-    }
 }
 
 fn with_item(work: impl FnOnce(&Native)) {

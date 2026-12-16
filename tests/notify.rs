@@ -16,7 +16,11 @@ fn config(tune: impl FnOnce(&mut Notify)) -> Notify {
         update_passing: false,
         login_waiting: false,
         click_opens: ClickOpens::Map,
-        quiet_hours: None,
+        quiet_hours: QuietHours {
+            enabled: false,
+            from: time("22:00"),
+            to: time("08:00"),
+        },
     };
     tune(&mut notify);
     notify
@@ -270,12 +274,13 @@ fn update_passing_notifies_only_when_checks_turn_passing() {
 #[test]
 fn quiet_hours_crossing_midnight_suppress_without_replaying() {
     let night = QuietHours {
+        enabled: true,
         from: time("22:00"),
         to: time("08:00"),
     };
     let mut notifier = Notifier::new(config(|notify| {
         notify.doctor_fails = true;
-        notify.quiet_hours = Some(night);
+        notify.quiet_hours = night;
     }));
     let failing = doctor(vec![row("nix-daemon", Verdict::Fail)]);
     assert!(
@@ -293,7 +298,7 @@ fn quiet_hours_crossing_midnight_suppress_without_replaying() {
 
     let mut early = Notifier::new(config(|notify| {
         notify.doctor_fails = true;
-        notify.quiet_hours = Some(night);
+        notify.quiet_hours = night;
     }));
     assert!(
         early.observe(&failing, time("21:59")).len() == 1,
@@ -301,7 +306,7 @@ fn quiet_hours_crossing_midnight_suppress_without_replaying() {
     );
     let mut morning = Notifier::new(config(|notify| {
         notify.doctor_fails = true;
-        notify.quiet_hours = Some(night);
+        notify.quiet_hours = night;
     }));
     assert!(
         morning.observe(&failing, time("07:59")).is_empty(),
@@ -309,10 +314,50 @@ fn quiet_hours_crossing_midnight_suppress_without_replaying() {
     );
     let mut after = Notifier::new(config(|notify| {
         notify.doctor_fails = true;
-        notify.quiet_hours = Some(night);
+        notify.quiet_hours = night;
     }));
     assert!(
         after.observe(&failing, time("08:00")).len() == 1,
         "08:00 is the exclusive end of the window"
+    );
+}
+
+#[test]
+fn turning_a_rule_on_does_not_announce_a_state_that_already_existed() {
+    let noon = time("12:00");
+    let failing = doctor(vec![row("nix-daemon", Verdict::Fail)]);
+    let mut doctor_rules = Notifier::new(config(|_| {}));
+    assert!(doctor_rules.observe(&failing, noon).is_empty());
+    doctor_rules.set_config(config(|notify| notify.doctor_fails = true));
+    assert!(
+        doctor_rules.observe(&failing, noon).is_empty(),
+        "the failing row existed before the rule was on"
+    );
+    let more = doctor(vec![
+        row("nix-daemon", Verdict::Fail),
+        row("taps", Verdict::Fail),
+    ]);
+    assert_eq!(
+        bodies(&doctor_rules.observe(&more, noon)),
+        ["taps: taps detail"],
+        "only a new transition notifies"
+    );
+
+    let passing = updates(vec![pr(1, Checks::Passing)]);
+    let mut update_rules = Notifier::new(config(|_| {}));
+    assert!(update_rules.observe(&passing, noon).is_empty());
+    update_rules.set_config(config(|notify| notify.update_passing = true));
+    assert!(
+        update_rules.observe(&passing, noon).is_empty(),
+        "the passing PR existed before the rule was on"
+    );
+    assert!(
+        update_rules
+            .observe(&updates(vec![pr(1, Checks::Pending)]), noon)
+            .is_empty()
+    );
+    assert_eq!(
+        bodies(&update_rules.observe(&passing, noon)),
+        ["#1 PR 1 passed its checks"]
     );
 }

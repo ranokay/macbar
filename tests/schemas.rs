@@ -8,11 +8,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-const EXEMPT: &[(&str, &str)] = &[(
-    "tests/fixtures/settings.json",
-    "macbar's own settings file, not `mac … --json` output",
-)];
-
 fn command_for(file_name: &str) -> Option<&'static str> {
     match file_name {
         "status.json" => Some("status"),
@@ -74,14 +69,7 @@ fn every_fixture_matches_its_mac_schema() {
 
     let mut validators = HashMap::new();
     let mut failures = Vec::new();
-    let mut seen_exempt = Vec::new();
     for (relative, path) in files {
-        if let Some((name, reason)) = EXEMPT.iter().find(|(name, _)| *name == relative) {
-            assert!(!reason.is_empty(), "{name}: say why it is exempt");
-            seen_exempt.push(*name);
-            continue;
-        }
-
         let Some(file_name) = Path::new(&relative)
             .file_name()
             .and_then(|name| name.to_str())
@@ -91,7 +79,7 @@ fn every_fixture_matches_its_mac_schema() {
         };
         let Some(command) = command_for(file_name) else {
             failures.push(format!(
-                "{relative}: unrecognised JSON fixture; map it to a mac command or list it as exempt"
+                "{relative}: unrecognised JSON fixture; map it to a mac command"
             ));
             continue;
         };
@@ -117,14 +105,6 @@ fn every_fixture_matches_its_mac_schema() {
                 instance_path
             };
             failures.push(format!("{relative}: {instance_path}: {error}"));
-        }
-    }
-
-    for (name, _) in EXEMPT {
-        if !seen_exempt.contains(name) {
-            failures.push(format!(
-                "{name}: exempt fixture is missing; remove its exemption"
-            ));
         }
     }
 

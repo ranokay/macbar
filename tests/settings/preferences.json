@@ -1,0 +1,21 @@
+{
+  "icon": "template",
+  "checks": {
+    "mac_minutes": 15,
+    "github_minutes": 30
+  },
+  "notify": {
+    "doctor_fails": true,
+    "doctor_warns": false,
+    "update_passing": false,
+    "login_waiting": true,
+    "click_opens": "map",
+    "quiet_hours": {
+      "enabled": false,
+      "from": "22:00",
+      "to": "08:00"
+    }
+  },
+  "terminal": "Warp",
+  "editor": "VS Code"
+}

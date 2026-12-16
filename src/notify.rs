@@ -31,6 +31,12 @@ impl Notifier {
         }
     }
 
+    /// Replaces the notification rules; the observed state is kept, so a rule
+    /// turned on never announces a state that already existed.
+    pub fn set_config(&mut self, config: Notify) {
+        self.config = config;
+    }
+
     /// The notices to post for this reading at `at`. State always advances,
     /// even when quiet hours suppress every notice.
     pub fn observe(&mut self, signals: &Signals, at: TimeOfDay) -> Vec<Notice> {

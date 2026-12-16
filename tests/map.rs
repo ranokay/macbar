@@ -3,11 +3,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use macbar::inventory::{Inventory, Origin};
+use macbar::launch::url_path;
 use macbar::map::{self, Item, Section};
 use macbar::place;
-use macbar::place::EditorArgs;
 use macbar::report::{DoctorRow, Status, Verdict};
-use macbar::settings::{Editor, EditorCommand, EditorKind, Settings};
+use macbar::settings::{Declared, Preferences};
+use macbar::store::SettingsStore;
 use macbar::window::{self, Window};
 use rune::{Env, Runtime};
 
@@ -315,65 +316,62 @@ fn the_editor_opens_the_file_at_its_line_when_one_is_known() {
         via: None,
     };
     let checkout = Path::new("/Users/me/my dotfiles");
-    let code = Settings::default().editor;
-    assert_eq!(
-        place::editor_args(
-            checkout,
-            &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
-            &code
-        ),
-        Some(EditorArgs {
-            args: vec![
-                OsString::from("--goto"),
-                OsString::from("/Users/me/my dotfiles/modules/darwin/homebrew.nix:105")
-            ],
-            at_line: true,
-        })
-    );
-    assert_eq!(
-        place::editor_args(checkout, &origin(Some("flake.nix"), None), &code),
-        Some(EditorArgs {
-            args: vec![OsString::from("/Users/me/my dotfiles/flake.nix")],
-            at_line: false,
-        })
-    );
-    assert_eq!(
-        place::editor_args(
-            Path::new("/Users/me/work:12"),
-            &origin(Some("flake.nix"), Some(3)),
-            &code
-        ),
-        Some(EditorArgs {
-            args: vec![OsString::from("/Users/me/work:12/flake.nix")],
-            at_line: false,
-        })
-    );
-    assert_eq!(
-        place::editor_args(checkout, &origin(None, None), &code),
-        None
-    );
-
-    let zed = Editor {
-        kind: EditorKind::Zed,
-        command: EditorCommand::try_from(PathBuf::from("/opt/homebrew/bin/zed"))
-            .expect("absolute command"),
+    let declared = Declared::parse(include_str!("settings/declared.json")).expect("declared");
+    let code = &declared.editors["VS Code"];
+    let expected_args = |target: &str| {
+        vec![
+            OsString::from("-n"),
+            OsString::from("-b"),
+            OsString::from("com.microsoft.VSCode"),
+            OsString::from("--args"),
+            OsString::from("--goto"),
+            OsString::from(target),
+        ]
     };
     assert_eq!(
         place::editor_args(
             checkout,
             &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
-            &zed
+            code
         ),
-        Some(EditorArgs {
-            args: vec![OsString::from(
-                "/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
-            )],
-            at_line: true,
-        })
+        Some(expected_args(
+            "/Users/me/my dotfiles/modules/darwin/homebrew.nix:105"
+        ))
     );
-    let open = place::file_args(PathBuf::from("/tmp/macbar.nix"), None, &zed);
-    assert_eq!(open.args, vec![OsString::from("/tmp/macbar.nix")]);
-    assert!(!open.at_line);
+    assert_eq!(
+        place::editor_args(checkout, &origin(Some("flake.nix"), None), code),
+        Some(expected_args("/Users/me/my dotfiles/flake.nix"))
+    );
+    assert_eq!(
+        place::editor_args(
+            Path::new("/Users/me/work:12"),
+            &origin(Some("flake.nix"), Some(3)),
+            code
+        ),
+        Some(expected_args("/Users/me/work:12/flake.nix"))
+    );
+    assert_eq!(
+        place::editor_args(checkout, &origin(None, None), code),
+        None
+    );
+
+    let zed = &declared.editors["Zed"];
+    assert_eq!(
+        place::editor_args(
+            checkout,
+            &origin(Some("modules/darwin/homebrew.nix"), Some(105)),
+            zed
+        ),
+        Some(
+            [
+                "-b",
+                "dev.zed.Zed",
+                "zed://file/Users/me/my%20dotfiles/modules/darwin/homebrew.nix:105"
+            ]
+            .map(OsString::from)
+            .to_vec()
+        )
+    );
 }
 
 fn press(rt: &mut Runtime<Window>, key: &str) {
@@ -383,11 +381,15 @@ fn press(rt: &mut Runtime<Window>, key: &str) {
     rt.frame(0.1);
 }
 
+fn store() -> SettingsStore {
+    SettingsStore::defaults()
+}
+
 fn opened() -> Window {
     let mut state = Window::new(
         PathBuf::from("/Users/me/dotfiles"),
-        Settings::default(),
-        |_, _, _| Ok(()),
+        store(),
+        |_, _, _, _| Ok(()),
     );
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
@@ -405,11 +407,17 @@ fn the_window_shows_a_section_selects_an_item_and_opens_its_file() {
     assert!(rt.find("finding").is_some(), "the brew finding shows");
     press(&mut rt, "open");
     assert_eq!(
-        rt.state.last_opened,
-        Some(vec![
-            OsString::from("--goto"),
-            OsString::from("/Users/me/dotfiles/modules/darwin/homebrew.nix:105")
-        ])
+        rt.state.last_opened.as_deref(),
+        Some(
+            &[
+                OsString::from("-n"),
+                OsString::from("-b"),
+                OsString::from("com.microsoft.VSCode"),
+                OsString::from("--args"),
+                OsString::from("--goto"),
+                OsString::from("/Users/me/dotfiles/modules/darwin/homebrew.nix:105")
+            ][..]
+        )
     );
 }
 
@@ -438,8 +446,8 @@ fn picking_a_section_ends_a_search() {
 fn a_missing_code_is_shown_under_the_button() {
     let mut state = Window::new(
         PathBuf::from("/Users/me/dotfiles"),
-        Settings::default(),
-        |_, _, _| Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+        store(),
+        |name, _, _, _| Err(format!("{name} did not start")),
     );
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     state.set_inventory(Ok(inventory()));
@@ -453,7 +461,7 @@ fn a_missing_code_is_shown_under_the_button() {
         rt.state
             .open_error
             .as_deref()
-            .is_some_and(|error| error.starts_with("VS Code's code did not start")),
+            .is_some_and(|error| error.starts_with("VS Code did not start")),
         "{:?}",
         rt.state.open_error
     );
@@ -467,23 +475,28 @@ fn an_open_failure_belongs_to_the_item_it_was_for() {
     press(&mut rt, "section:apps");
     press(&mut rt, "item:app:cask:zed");
     press(&mut rt, "open");
-    let args = rt.state.last_opened.clone().expect("code ran");
+    let first = rt.state.last_opened.clone().expect("code ran");
+    press(&mut rt, "open");
+    let args = rt.state.last_opened.clone().expect("code ran again");
+    assert_eq!(first, args);
+    rt.update_if(|window, _| {
+        window.open_error = None;
+        true
+    });
+    assert!(
+        !rt.update_if(move |window, _| window.open_failed(&first, "late".to_owned())),
+        "a failure of an earlier click is dropped"
+    );
     // As the thread waiting on `code` reports a non-zero exit.
     let failed = args.clone();
-    assert!(rt.update_if(move |window, tx| {
-        window.open_failed(
-            &failed,
-            "VS Code's code failed: exit status: 1".to_owned(),
-            tx,
-        )
-    }));
+    assert!(rt.update_if(move |window, _| window.open_failed(&failed, "late".to_owned())));
     rt.frame(0.1);
     assert!(rt.find("open-error").is_some(), "a late failure shows");
     press(&mut rt, "item:app:cask:raycast");
     assert_eq!(rt.state.open_error, None, "another item starts clean");
     assert!(rt.find("open-error").is_none());
     assert!(
-        !rt.update_if(move |window, tx| window.open_failed(&args, "late".to_owned(), tx)),
+        !rt.update_if(move |window, _| window.open_failed(&args, "late".to_owned())),
         "a failure for an item no longer selected is dropped"
     );
     assert_eq!(rt.state.open_error, None);
@@ -510,8 +523,8 @@ fn source_badges_show_only_where_the_items_have_sources() {
 fn a_section_not_read_yet_has_no_count() {
     let mut state = Window::new(
         PathBuf::from("/Users/me/dotfiles"),
-        Settings::default(),
-        |_, _, _| Ok(()),
+        store(),
+        |_, _, _, _| Ok(()),
     );
     state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
     let mut rt = Runtime::new(state, window::view, window::SIZE, Env::new(false, 1.0));
@@ -551,4 +564,63 @@ fn descriptions_lose_double_spaces_but_keep_their_lines() {
         "{:?}",
         click.description
     );
+}
+
+#[test]
+fn the_map_button_and_open_follow_the_current_store_editor() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("map-live-editor");
+    if root.exists() {
+        fs::remove_dir_all(&root).expect("clear scratch");
+    }
+    let checkout = root.join("dotfiles");
+    let preferences_path = checkout.join("modules/home/macbar.json");
+    fs::create_dir_all(preferences_path.parent().expect("parent")).expect("checkout");
+    fs::write(&preferences_path, include_str!("settings/preferences.json")).expect("preferences");
+    let declared = Declared::parse(include_str!("settings/declared.json")).expect("declared");
+    let store = SettingsStore::new(&checkout, declared).expect("store");
+    let mut state = Window::new(checkout.clone(), store.clone(), |_, _, _, _| Ok(()));
+    state.set_signals(Some(Ok(status())), Some(Ok(doctor())));
+    state.set_inventory(Ok(inventory()));
+    state.show_section(Section::Apps);
+    state.selected = Some("app:cask:zed".to_owned());
+    let mut rt = Runtime::new(state, window::view, window::SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    assert!(
+        rt.elements()
+            .into_iter()
+            .any(|info| info.text.as_deref() == Some("Open in VS Code")),
+        "the button names the current editor"
+    );
+
+    let from = include_str!("settings/preferences.json");
+    let to = from.replace("\"editor\": \"VS Code\"", "\"editor\": \"Zed\"");
+    store
+        .apply(
+            &Preferences::parse(from).expect("what it holds"),
+            Preferences::parse(&to).expect("an edit of it"),
+        )
+        .expect("the edit is saved");
+    assert!(rt.update_if(|window, _| window.has_shown()));
+    rt.frame(0.1);
+    assert!(
+        rt.elements()
+            .into_iter()
+            .any(|info| info.text.as_deref() == Some("Open in Zed")),
+        "the button follows the store"
+    );
+    press(&mut rt, "open");
+    assert_eq!(
+        rt.state.last_opened.as_deref(),
+        Some(
+            &[
+                "-b".into(),
+                "dev.zed.Zed".into(),
+                OsString::from(format!(
+                    "zed://file{}:105",
+                    url_path(&checkout.join("modules/darwin/homebrew.nix"))
+                )),
+            ][..]
+        )
+    );
+    fs::remove_dir_all(root).expect("clean up");
 }

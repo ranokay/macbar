@@ -8,7 +8,7 @@ Open Map… opens a Rune window, with a Dock icon while it is open: a sidebar of
 - map.search: a query lists matches from every section under "Section › group"; picking a section ends it.
 - map.detail: value or version, source, why, description, facts, the doctor finding that names the item, and where it is declared.
 - map.findings: a dot on each item a doctor row names (a missing cask, App Store app or drifted default) and on the section.
-- map.open: Open in VS Code (or Zed, as `--settings` declares) runs `code --goto <checkout>/<file>:<line>`, the line searched for in the file when the inventory has none, and `code <file>` when no line is found; Zed takes `<command> <path>:<line>`. When the editor does not start, or exits non-zero, the reason shows under the button until another item is selected.
+- map.open: Open in VS Code (or Zed, as Settings chooses) runs the `run` the settings declare for it, by default through `/usr/bin/open`, with `<checkout>/<file>:<line>`: the line is searched for in the file when the inventory has none, and left out when none is found. When the editor does not start, or exits non-zero, the reason shows under the button until another item is selected.
 - map.dock: the Dock icon shows while the window is open; ⌘Q and the Dock's Quit close the window and leave macbar in the menu bar.
 
 ## How to get to it (user POV)

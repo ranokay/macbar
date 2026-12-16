@@ -6,7 +6,6 @@ use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::Window;
 use crate::map::{Item, Section};
-use crate::place;
 use crate::report::Verdict;
 
 pub(super) fn detail(window: &Window, k: &Kit) -> El {
@@ -119,14 +118,7 @@ pub(super) fn detail(window: &Window, k: &Kit) -> El {
         pane = pane.child(field("Declared in", &place));
     }
     if item.section != Section::Status {
-        let editor = &window.settings.editor;
-        let at_line = place::editor_args(&window.checkout, &item.origin, editor)
-            .is_some_and(|open| open.at_line);
-        let label = format!(
-            "{} {}",
-            if at_line { "Open in" } else { "Open file in" },
-            editor.kind.label()
-        );
+        let label = format!("Open in {}", window.store.current().editor_name());
         pane = pane.child(
             Button::new(label)
                 .variant(ButtonVariant::Outline)

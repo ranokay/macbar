@@ -8,7 +8,7 @@ use macbar::menu::{
     terminal_command,
 };
 use macbar::report::{Checks, UpdatePr, Updates};
-use macbar::settings::{Argv, Launch, NonEmpty, Settings};
+use macbar::settings::{Argv, Declared, Launch, NonEmpty, Preferences, Settings};
 use macbar::signals::{Light, Signals};
 
 fn open(target: &str) -> Launch {
@@ -591,21 +591,34 @@ fn the_menu_offers_settings_and_about_above_quit() {
 
 #[test]
 fn declared_actions_drive_the_terminal_rows() {
-    let mut custom = Settings::default();
-    custom.actions.apply = run(&[
-        "/Applications/Rex.app/Contents/MacOS/rex",
-        "run",
-        "--",
-        "mac",
-        "apply",
-    ]);
-    custom.actions.doctor = open("/Users/me/bin/mac-doctor.command");
+    let mut declared: serde_json::Value =
+        serde_json::from_str(include_str!("settings/declared.json")).expect("declared fixture");
+    declared["terminals"]["Warp"]["actions"]["apply"] = serde_json::json!({
+        "run": [
+            "/Applications/Rex.app/Contents/MacOS/rex",
+            "run",
+            "--",
+            "mac",
+            "apply",
+        ]
+    });
+    declared["terminals"]["Warp"]["actions"]["doctor"] =
+        serde_json::json!({"open": "/Users/me/bin/mac-doctor.command"});
+    let declared = Declared::parse(&declared.to_string()).expect("declared");
+    let preferences = Preferences::default();
+    let custom = Settings::new(declared, preferences).expect("custom settings");
     let menu = menu::build(&signals("clear"), &custom, now());
     assert_eq!(
         row(&menu, "Apply…").action,
         Some(&Action::Terminal {
             command: "mac apply".to_owned(),
-            launch: custom.actions.apply.clone(),
+            launch: run(&[
+                "/Applications/Rex.app/Contents/MacOS/rex",
+                "run",
+                "--",
+                "mac",
+                "apply",
+            ]),
         })
     );
     assert_eq!(

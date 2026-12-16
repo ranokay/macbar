@@ -42,6 +42,13 @@ impl Schedule {
         }
     }
 
+    /// Replaces the intervals while keeping the last check times and pending
+    /// state; an observation then treats a shortened interval as overdue.
+    pub fn set_intervals(&mut self, local_every: Duration, updates_every: Duration) {
+        self.local_every = local_every;
+        self.updates_every = updates_every;
+    }
+
     pub fn observe(&mut self, now: Observation) {
         if let Some(before) = &self.previous {
             let wall = now.wall.duration_since(before.wall).unwrap_or_default();
